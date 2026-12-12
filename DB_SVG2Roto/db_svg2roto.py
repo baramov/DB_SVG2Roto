@@ -1073,37 +1073,97 @@ def _nearest_index(points, target):
     return best, best_distance
 
 
-def _band_contour(outer, holes):
+def _segments_cross(a1, a2, b1, b2):
+    """True when the two segments properly cross, touching excluded."""
+    def side(origin, first, second):
+        return ((first[0] - origin[0]) * (second[1] - origin[1])
+                - (first[1] - origin[1]) * (second[0] - origin[0]))
+
+    d1 = side(b1, b2, a1)
+    d2 = side(b1, b2, a2)
+    d3 = side(a1, a2, b1)
+    d4 = side(a1, a2, b2)
+    return (((d1 > 0.0) != (d2 > 0.0)) and (d1 != 0.0) and (d2 != 0.0)
+            and ((d3 > 0.0) != (d4 > 0.0)) and (d3 != 0.0) and (d4 != 0.0))
+
+
+def _bridge_is_clear(start, end, obstacles):
+    """True when the cut from start to end does not cross any obstacle edge."""
+    for polygon in obstacles:
+        count = len(polygon)
+        if count < 2:
+            continue
+        for index in range(count):
+            if _segments_cross(start, end, polygon[index], polygon[(index + 1) % count]):
+                return False
+    return True
+
+
+def _choose_bridge(outer_points, hole_points, obstacles, worth_trying=8):
+    """Pick an outer vertex and a hole vertex whose connecting cut is clear.
+
+    A cut that crosses another contour leaves a one pixel sliver of matte
+    inside a transparent area, which is the seam that shows up in the Viewer.
+    The nearest pairs are tried first, so the usual case stays short.
+    """
+    outer_order = sorted(range(len(outer_points)),
+                         key=lambda index: (outer_points[index][0] - hole_points[0][0]) ** 2
+                                           + (outer_points[index][1] - hole_points[0][1]) ** 2)
+    for outer_index in outer_order[:worth_trying]:
+        source = outer_points[outer_index]
+        hole_order = sorted(range(len(hole_points)),
+                            key=lambda index: (hole_points[index][0] - source[0]) ** 2
+                                              + (hole_points[index][1] - source[1]) ** 2)
+        for hole_index in hole_order[:worth_trying * 2]:
+            if _bridge_is_clear(source, hole_points[hole_index], obstacles):
+                return outer_index, hole_index
+
+    outer_index = outer_order[0]
+    source = outer_points[outer_index]
+    hole_index = min(range(len(hole_points)),
+                     key=lambda index: (hole_points[index][0] - source[0]) ** 2
+                                       + (hole_points[index][1] - source[1]) ** 2)
+    return outer_index, hole_index
+
+
+def _band_contour(outer, holes, obstacles=None):
     """Build one polygon ring that encloses a region with holes cut out.
 
     The ring follows the outer boundary, then walks each hole backwards, which
     is the usual way to write a polygon with holes as a single contour. The
     reversed winding cancels inside the hole, so the fill rule leaves it empty
     and whatever was painted below shows through.
-
-    The hole is entered from its closest point, otherwise the connecting cut
-    can cross another loop and the ring fills incorrectly.
     """
-    ring = list(outer)
     if not holes:
-        return ring
+        return list(outer)
+
+    if obstacles is None:
+        obstacles = [outer] + [hole for hole in holes if len(hole) >= 3]
 
     outer_positive = _signed_area(outer) > 0
-    bridge = outer[0]
-    ring.append(bridge)
+    prepared = []
     for hole in holes:
         if len(hole) < 3:
             continue
-        start, _ = _nearest_index(hole, bridge)
-        hole = _rotate_points(hole, start)
-        if outer_positive == (_signed_area(hole) > 0):
-            # Same direction as the outer ring, so flip it to cancel.
-            traversed = list(reversed(hole))
-        else:
-            # Already opposite, just close it.
-            traversed = list(hole) + [hole[0]]
-        ring.append(hole[0])
-        ring.extend(traversed)
+        slot, best = _choose_bridge(outer, hole, obstacles)
+        prepared.append((slot, _rotate_points(hole, best)))
+    prepared.sort(key=lambda item: item[0])
+
+    ring = []
+    index = 0
+    for slot in range(len(outer)):
+        ring.append(outer[slot])
+        while index < len(prepared) and prepared[index][0] == slot:
+            _, hole = prepared[index]
+            index += 1
+            if outer_positive == (_signed_area(hole) > 0):
+                # Same direction as the outer ring, so flip it to cancel.
+                traversed = list(reversed(hole))
+            else:
+                # Already opposite, just close it.
+                traversed = list(hole) + [hole[0]]
+            ring.append(hole[0])
+            ring.extend(traversed)
 
     cleaned = []
     for point in ring:
@@ -1119,79 +1179,123 @@ def _reverse_segments(segments):
             for segment in reversed(segments)]
 
 
-def _band_segments(outer, holes):
+def _split_cubic(segment, t):
+    """Split a cubic segment at t and return both halves."""
+    def mix(first, second, amount):
+        return (first[0] + (second[0] - first[0]) * amount,
+                first[1] + (second[1] - first[1]) * amount)
+
+    p0, p1, p2, p3 = segment.start, segment.control1, segment.control2, segment.end
+    a = mix(p0, p1, t)
+    b = mix(p1, p2, t)
+    c = mix(p2, p3, t)
+    d = mix(a, b, t)
+    e = mix(b, c, t)
+    f = mix(d, e, t)
+    return CubicSeg(p0, a, d, f), CubicSeg(f, e, c, p3)
+
+
+def _subsegment(segment, start_t, end_t):
+    """Return the part of a cubic between two parameters."""
+    if start_t <= 1e-9 and end_t >= 1.0 - 1e-9:
+        return segment
+    if start_t <= 1e-9:
+        return _split_cubic(segment, end_t)[0]
+    if end_t >= 1.0 - 1e-9:
+        return _split_cubic(segment, start_t)[1]
+    left, right = _split_cubic(segment, start_t)
+    return _split_cubic(right, (end_t - start_t) / (1.0 - start_t))[0]
+
+
+def _closest_on_contour(outer, point):
+    """Locate the closest spot on a segment list: (index, t, squared distance)."""
+    best = None
+    for index, segment in enumerate(outer):
+        parameters = [0.0, 1.0]
+        if _is_straight(segment):
+            # Straight edges get the exact projection, everything else is
+            # sampled roughly, which is enough to place a cut.
+            a, b = segment.start, segment.end
+            dx = b[0] - a[0]
+            dy = b[1] - a[1]
+            length_squared = dx * dx + dy * dy
+            if length_squared > 1e-12:
+                t = ((point[0] - a[0]) * dx + (point[1] - a[1]) * dy) / length_squared
+                parameters.append(min(1.0, max(0.0, t)))
+        else:
+            parameters.extend(step / 8.0 for step in range(1, 8))
+
+        for t in parameters:
+            spot = segment.point(t)
+            distance = (spot[0] - point[0]) ** 2 + (spot[1] - point[1]) ** 2
+            if best is None or distance < best[2]:
+                best = (index, t, distance)
+    return best
+
+
+def _band_segments(outer, holes, obstacles=None):
     """Build one closed contour with holes, keeping the curve handles.
 
     Same idea as _band_contour but for segments, so the result stays a Bezier
     shape instead of a polygon. Each hole is a (segments, flip) pair: flip is
     True when the hole runs in the same direction as the outer ring and has to
     be reversed for the windings to cancel.
+
+    The cut to a hole leaves the outer contour at the closest point on it, not
+    just at a vertex, and the segment is split there. A short cut stays inside
+    the filled band, where it leaves no visible line; a long one can cross
+    another hole and show up as a one pixel seam.
     """
     if not holes:
         return list(outer)
 
-    # Bridge from the outer vertex closest to the holes, and enter each hole at
-    # its closest vertex, so the connecting cut stays short and does not cross
-    # another loop.
-    targets = [hole[0].start for hole, _ in holes if hole]
-    if targets:
-        centre = (sum(point[0] for point in targets) / len(targets),
-                  sum(point[1] for point in targets) / len(targets))
-        best, _ = _nearest_index([segment.start for segment in outer], centre)
-        outer = _rotate_segments(outer, best)
+    if obstacles is None:
+        obstacles = [segment.start for segment in outer]
 
-    start = outer[0].start
-    segments = list(outer)
+    placed = []
     for hole, flip in holes:
         if len(hole) < 2:
             continue
-        best, _ = _nearest_index([segment.start for segment in hole], start)
-        hole = _rotate_segments(hole, best)
-        hole_start = hole[0].start
-        segments.append(CubicSeg.from_line(start, hole_start))
-        segments.extend(_reverse_segments(hole) if flip else hole)
-        segments.append(CubicSeg.from_line(hole_start, start))
+        candidates = [segment.start for segment in hole]
+        best = None
+        for candidate in candidates:
+            found = _closest_on_contour(outer, candidate)
+            if best is None or found[2] < best[2]:
+                best = found + (candidate,)
+        index, t, _, anchor_hole_point = best
+
+        source = outer[index].point(t)
+        if not _bridge_is_clear(source, anchor_hole_point, obstacles):
+            # Fall back to vertex to vertex, which is guaranteed not to cross.
+            index, best_index = _choose_bridge(
+                [segment.start for segment in outer], candidates, obstacles)
+            t = 0.0
+            anchor_hole_point = candidates[best_index]
+
+        best_hole, _ = _nearest_index([segment.start for segment in hole], anchor_hole_point)
+        placed.append((index, t, _rotate_segments(hole, best_hole), flip))
+
+    placed.sort(key=lambda item: (item[0], item[1]))
+
+    segments = []
+    index = 0
+    for slot, segment in enumerate(outer):
+        cursor = 0.0
+        while index < len(placed) and placed[index][0] == slot:
+            _, t, hole, flip = placed[index]
+            index += 1
+            t = min(max(t, 0.0), 1.0)
+            if t > cursor + 1e-9:
+                segments.append(_subsegment(segment, cursor, t))
+                cursor = t
+            source = segment.point(t)
+            hole_start = hole[0].start
+            segments.append(CubicSeg.from_line(source, hole_start))
+            segments.extend(_reverse_segments(hole) if flip else hole)
+            segments.append(CubicSeg.from_line(hole_start, source))
+        if cursor < 1.0 - 1e-9:
+            segments.append(_subsegment(segment, cursor, 1.0))
     return segments
-
-
-def _band_contour(outer, holes):
-    """Build one polygon ring that encloses a region with holes cut out.
-
-    The ring follows the outer boundary, then walks each hole backwards, which
-    is the usual way to write a polygon with holes as a single contour. The
-    reversed winding cancels inside the hole, so the fill rule leaves it empty
-    and whatever was painted below shows through.
-
-    The hole is entered from its closest point, otherwise the connecting cut
-    can cross another loop and the ring fills incorrectly.
-    """
-    ring = list(outer)
-    if not holes:
-        return ring
-
-    outer_positive = _signed_area(outer) > 0
-    bridge = outer[0]
-    ring.append(bridge)
-    for hole in holes:
-        if len(hole) < 3:
-            continue
-        start, _ = _nearest_index(hole, bridge)
-        hole = _rotate_points(hole, start)
-        if outer_positive == (_signed_area(hole) > 0):
-            # Same direction as the outer ring, so flip it to cancel.
-            traversed = list(reversed(hole))
-        else:
-            # Already opposite, just close it.
-            traversed = list(hole) + [hole[0]]
-        ring.append(hole[0])
-        ring.extend(traversed)
-
-    cleaned = []
-    for point in ring:
-        if not cleaned or math.hypot(point[0] - cleaned[-1][0],
-                                      point[1] - cleaned[-1][1]) > 1e-6:
-            cleaned.append(point)
-    return cleaned
 
 
 def _is_straight(segment):
@@ -1334,7 +1438,7 @@ def _build_stroke_polygons(pts, width, is_closed, linecap="butt", linejoin="mite
 
 def svg_to_nuke_roto(svg_path=None, node_class="Roto", fit_mode="none",
                      flip_y=True, expand_strokes=True, reuse_selection=True,
-                     hole_mode="subtract"):
+                     hole_mode="contour"):
     """Convert an SVG file into a Nuke Roto node and return the node.
 
     svg_path         file to read, a file dialog is shown when it is omitted
@@ -1344,11 +1448,11 @@ def svg_to_nuke_roto(svg_path=None, node_class="Roto", fit_mode="none",
     flip_y           mirror the Y axis, which SVG needs because it counts down
     expand_strokes   convert strokes into filled outlines
     reuse_selection  add shapes to the selected Roto instead of creating one
-    hole_mode        "subtract" cuts holes with the minus blend mode, which
-                     also removes whatever was composited before them;
-                     "contour" walks each hole into the contour that contains
-                     it, so the hole shows what is painted below but leaves a
-                     visible cut in the contour
+    hole_mode        "contour" walks each hole into the contour that contains
+                     it, so the hole shows whatever is painted below, which is
+                     what an SVG does; "subtract" cuts holes with the minus
+                     blend mode instead, which also removes everything
+                     composited before them
     """
     if not svg_path:
         svg_path = nuke.getFilename("Select an SVG file", "*.svg")
@@ -1662,7 +1766,7 @@ def svg_to_nuke_roto(svg_path=None, node_class="Roto", fit_mode="none",
                         hole_segments = _closed_segments(subpaths_data[hole]["segments"])
                         flip = outer_positive == (_signed_area(contours[hole]) > 0)
                         holes.append((hole_segments, flip))
-                    segments = _band_segments(segments, holes)
+                    segments = _band_segments(segments, holes, contours)
                     if len(segments) < 2:
                         continue
                     name = base_name if len(order) == 1 else "%s_%d" % (base_name, position + 1)
@@ -1721,7 +1825,7 @@ def svg_to_nuke_roto(svg_path=None, node_class="Roto", fit_mode="none",
                     outline = outlines[0]
                 else:
                     outer, inner = _order_ring(outlines)
-                    outline = _band_contour(outer, [inner])
+                    outline = _band_contour(outer, [inner], [outer, inner])
 
                 stroke_shapes.append(shape_descriptor(
                     polygon_points(outline),
