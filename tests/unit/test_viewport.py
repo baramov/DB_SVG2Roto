@@ -66,6 +66,20 @@ class TestViewboxFallback(unittest.TestCase):
                           "viewBox": "10 20 300 400"})
         self.assertEqual(m._viewbox(root), (10.0, 20.0, 300.0, 400.0))
 
+    def test_lowercase_viewbox_spelling(self):
+        root = self.root({"viewbox": "1 2 30 40"})
+        self.assertEqual(m._viewbox(root), (1.0, 2.0, 30.0, 40.0))
+
+    def test_extra_viewbox_numbers_are_ignored(self):
+        root = self.root({"viewBox": "0 0 100 200 999"})
+        self.assertEqual(m._viewbox(root), (0.0, 0.0, 100.0, 200.0))
+
+    def test_percentage_height_is_parsed_twice(self):
+        # Same quirk as the width: 50% of 1080 is 540, re-parsed against
+        # itself it lands at 270.
+        self.assertEqual(m._viewbox(self.root({"height": "50%"})),
+                         (0.0, 0.0, 1920.0, 270.0))
+
 
 class TestViewportSemantics(unittest.TestCase):
     def test_none_is_one_unit_per_pixel_flipped(self):

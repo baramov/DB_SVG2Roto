@@ -105,6 +105,48 @@ class TestCountShapeElements(unittest.TestCase):
         self.assertEqual(m._count_shape_elements(root), 4)
 
 
+class TestCrossingBoundaries(unittest.TestCase):
+    """Touching is not crossing; tiny geometry still crosses properly."""
+
+    def test_touching_at_end_is_not_crossing(self):
+        self.assertFalse(m._segments_cross((0, 0), (10, 0), (5, -5), (15, 5)))
+
+    def test_touching_at_start_is_not_crossing(self):
+        self.assertFalse(m._segments_cross((10, 0), (12, 5), (5, -5), (15, 5)))
+
+    def test_tiny_proper_crossing(self):
+        self.assertTrue(m._segments_cross((0.0, 0.0), (0.1, 0.0),
+                                          (0.05, -0.1), (0.05, 0.1)))
+
+    def test_collinear_overlap_is_not_crossing(self):
+        self.assertFalse(m._segments_cross((0, 0), (10, 0), (5, 0), (15, 0)))
+
+
+class TestIsStraightBoundaries(unittest.TestCase):
+    def test_both_handles_degenerate(self):
+        self.assertTrue(m._is_straight(m.CubicSeg((0, 0), (0, 0), (10, 0), (10, 0))))
+
+    def test_one_degenerate_handle_is_not_straight(self):
+        self.assertFalse(m._is_straight(m.CubicSeg((0, 0), (0, 0), (5, 5), (10, 0))))
+        self.assertFalse(m._is_straight(m.CubicSeg((0, 0), (5, 5), (10, 0), (10, 0))))
+
+    def test_axis_aligned_handle_offsets(self):
+        self.assertFalse(m._is_straight(m.CubicSeg((0, 0), (5, 0), (10, 0), (10, 0))))
+        self.assertFalse(m._is_straight(m.CubicSeg((0, 0), (0, 5), (10, 0), (10, 0))))
+        self.assertFalse(m._is_straight(m.CubicSeg((0, 0), (0, 0), (10, 5), (10, 0))))
+        self.assertFalse(m._is_straight(m.CubicSeg((0, 0), (0, 0), (5, 0), (10, 0))))
+
+    def test_handle_exactly_at_eps_is_not_straight(self):
+        self.assertFalse(m._is_straight(
+            m.CubicSeg((0, 0), (1e-4, 0), (10, 0), (10, 0))))
+        self.assertFalse(m._is_straight(
+            m.CubicSeg((0, 0), (0, 0), (-1e-4, 0), (0, 0))))
+
+    def test_small_handle_offset_is_not_straight(self):
+        self.assertFalse(m._is_straight(
+            m.CubicSeg((0, 0), (0.5, 0), (10, 0), (10, 0))))
+
+
 class TestHslBoundaries(unittest.TestCase):
     def test_zero_saturation_is_gray(self):
         self.assertEqual(m._hsl_to_rgb(123.0, 0.0, 0.25), (0.25, 0.25, 0.25))

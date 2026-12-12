@@ -62,6 +62,11 @@ PRIMITIVES = [
     ("rect", {"width": "10", "height": "10", "ry": "3"}),
     ("rect", {"width": "10%", "height": "10%"}),
     ("rect", {"x": "5", "y": "6", "width": "10", "height": "10", "rx": "20", "ry": "20"}),
+    ("rect", {"height": "10"}),
+    ("rect", {}),
+    ("rect", {"width": "0.5", "height": "10"}),
+    ("rect", {"width": "10", "height": "0"}),
+    ("rect", {"width": "10", "height": "10", "rx": "10%"}),
     ("polyline", {"points": "1 2 3 4 5 6"}),
     ("polygon", {"points": "1 2 3 4 5 6"}),
 ]
@@ -147,6 +152,38 @@ WALK_SVGS = [
      'stroke-linejoin="miter" stroke-miterlimit="1.5"/>'
      '<path d="M0 60 L50 60 L50 90" fill="none" stroke="blue" stroke-width="10" '
      'stroke-linejoin="miter" stroke-miterlimit="bogus"/></svg>', {}),
+    ("orphan_holes_contour",
+     '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">'
+     '<path fill="red" fill-rule="evenodd" '
+     'd="M 0 0 H 100 V 100 H 0 Z M 90 90 H -10 V -10 H 90 Z"/></svg>',
+     {"hole_mode": "contour"}),
+    ("nested_contour_reordered",
+     '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">'
+     '<path fill="red" fill-rule="evenodd" '
+     'd="M 80 80 H 120 V 120 H 80 Z M 20 20 H 180 V 180 H 20 Z '
+     'M 50 50 H 150 V 150 H 50 Z"/></svg>',
+     {"hole_mode": "contour"}),
+    ("tiny_hole_contour",
+     '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">'
+     '<path fill="red" fill-rule="evenodd" '
+     'd="M0 0 H100 V100 H0 Z M50 50 H50.5 V50.5 H50 Z"/></svg>',
+     {"hole_mode": "contour"}),
+    ("two_segment_contour",
+     '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">'
+     '<path fill="red" d="M0 0 L10 0 Z"/></svg>', {}),
+    ("overflow_contour",
+     '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 300 300">'
+     '<path fill="#000000" fill-rule="evenodd" '
+     'd="M 20 20 H 180 V 180 H 20 Z M 100 100 H 260 V 260 H 100 Z"/></svg>',
+     {"hole_mode": "contour"}),
+    ("sharp_miter_default_limit",
+     '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">'
+     '<path d="M0 0 L10 0 L0.97 -4.29" fill="none" stroke="red" '
+     'stroke-width="8"/></svg>', {}),
+    ("degenerate_first_subpath_stroke",
+     '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">'
+     '<path d="M0 0 L0 0 M10 10 L50 10" fill="none" stroke="blue" '
+     'stroke-width="4"/></svg>', {}),
 ]
 
 

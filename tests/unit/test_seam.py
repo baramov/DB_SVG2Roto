@@ -16,9 +16,16 @@ class TestSeam(unittest.TestCase):
         self.assertIn("nuke.rotopaint", sys.modules)
 
     def test_adapter_calls_fail_loudly(self):
-        # svg_to_nuke_roto() without a path opens the file dialog first.
+        # Probe the stub guards directly: calling svg_to_nuke_roto here would
+        # map every mutant of the orchestrator to a test that only reaches
+        # the first line.
+        stub = sys.modules["nuke"]
+        if not getattr(stub, "__is_stub__", False):
+            self.skipTest("real nuke present")
         with self.assertRaises(AssertionError):
-            m.svg_to_nuke_roto()
+            stub.getFilename("Select an SVG file", "*.svg")
+        with self.assertRaises(AssertionError):
+            stub.createNode("Roto")
 
     def test_warnings_collect_and_deduplicate(self):
         seam.reset_warnings()
