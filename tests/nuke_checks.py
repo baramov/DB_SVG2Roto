@@ -320,6 +320,13 @@ CASES = {
         "samples": [(100, 90, 1.0), (100, 10, 1.0), (100, 50, 0.0)],
     },
 
+    # A closed stroke has to become a ring: outer loop minus inner loop.
+    "stroke_ring": {
+        "format": (200, 200),
+        "shape_count": 2,
+        "samples": [(100, 160, 1.0), (100, 162, 1.0), (100, 100, 0.0), (100, 172, 0.0)],
+    },
+
     "strokes": {
         "format": (200, 200),
         "shape_count": 3,

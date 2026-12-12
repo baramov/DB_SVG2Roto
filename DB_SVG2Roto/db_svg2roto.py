@@ -1005,21 +1005,41 @@ def _order_ring(polygons):
     return second, first
 
 
-def _sample_subpath_points(segments, is_closed, steps_per_curve=12):
+def _is_straight(segment):
+    """True when both handles are degenerate, so the segment is a line."""
+    return (math.hypot(segment.control1[0] - segment.start[0],
+                       segment.control1[1] - segment.start[1]) < 1e-4
+            and math.hypot(segment.control2[0] - segment.end[0],
+                           segment.control2[1] - segment.end[1]) < 1e-4)
+
+
+def _segment_length(segment):
+    """Approximate the length of a segment by its control polygon."""
+    points = (segment.start, segment.control1, segment.control2, segment.end)
+    return sum(math.hypot(second[0] - first[0], second[1] - first[1])
+               for first, second in zip(points, points[1:]))
+
+
+def _sample_subpath_points(segments, is_closed, max_step=8.0,
+                           min_steps=4, max_steps=64):
+    """Sample segments into a polygon outline.
+
+    The step is in the same units as the segments, so a curve covering many
+    pixels gets more points than a small one instead of always using the same
+    count. Straight segments only contribute their endpoints.
+    """
     pts = []
-    for idx, seg in enumerate(segments):
-        is_straight = (
-            math.hypot(seg.control1[0] - seg.start[0], seg.control1[1] - seg.start[1]) < 1e-4 and
-            math.hypot(seg.control2[0] - seg.end[0], seg.control2[1] - seg.end[1]) < 1e-4
-        )
-        if is_straight:
-            if idx == 0:
-                pts.append(seg.start)
-            pts.append(seg.end)
-        else:
-            start_i = 0 if idx == 0 else 1
-            for s in range(start_i, steps_per_curve + 1):
-                pts.append(seg.point(s / float(steps_per_curve)))
+    for index, segment in enumerate(segments):
+        if _is_straight(segment):
+            if index == 0:
+                pts.append(segment.start)
+            pts.append(segment.end)
+            continue
+        steps = int(_segment_length(segment) / max_step)
+        steps = max(min_steps, min(max_steps, steps))
+        start_i = 0 if index == 0 else 1
+        for step in range(start_i, steps + 1):
+            pts.append(segment.point(step / float(steps)))
 
     clean_pts = []
     for p in pts:
