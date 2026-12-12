@@ -38,56 +38,149 @@ def _reset_warnings():
 # ==============================================================================
 
 NAMED_COLORS = {
-    "black": (0, 0, 0), "white": (255, 255, 255), "red": (255, 0, 0),
-    "lime": (0, 255, 0), "blue": (0, 0, 255), "yellow": (255, 255, 0),
-    "cyan": (0, 255, 255), "aqua": (0, 255, 255), "magenta": (255, 0, 255),
-    "fuchsia": (255, 0, 255), "silver": (192, 192, 192), "gray": (128, 128, 128),
-    "grey": (128, 128, 128), "maroon": (128, 0, 0), "olive": (128, 128, 0),
-    "green": (0, 128, 0), "purple": (128, 0, 128), "teal": (0, 128, 128),
-    "navy": (0, 0, 128), "orange": (255, 165, 0), "pink": (255, 192, 203),
-    "brown": (165, 42, 42), "gold": (255, 215, 0), "transparent": (0, 0, 0),
+    "aliceblue": "#f0f8ff", "antiquewhite": "#faebd7", "aqua": "#00ffff", "aquamarine": "#7fffd4",
+    "azure": "#f0ffff", "beige": "#f5f5dc", "bisque": "#ffe4c4", "black": "#000000",
+    "blanchedalmond": "#ffebcd", "blue": "#0000ff", "blueviolet": "#8a2be2", "brown": "#a52a2a",
+    "burlywood": "#deb887", "cadetblue": "#5f9ea0", "chartreuse": "#7fff00", "chocolate": "#d2691e",
+    "coral": "#ff7f50", "cornflowerblue": "#6495ed", "cornsilk": "#fff8dc", "crimson": "#dc143c",
+    "cyan": "#00ffff", "darkblue": "#00008b", "darkcyan": "#008b8b", "darkgoldenrod": "#b8860b",
+    "darkgray": "#a9a9a9", "darkgreen": "#006400", "darkgrey": "#a9a9a9", "darkkhaki": "#bdb76b",
+    "darkmagenta": "#8b008b", "darkolivegreen": "#556b2f", "darkorange": "#ff8c00", "darkorchid": "#9932cc",
+    "darkred": "#8b0000", "darksalmon": "#e9967a", "darkseagreen": "#8fbc8f", "darkslateblue": "#483d8b",
+    "darkslategray": "#2f4f4f", "darkslategrey": "#2f4f4f", "darkturquoise": "#00ced1", "darkviolet": "#9400d3",
+    "deeppink": "#ff1493", "deepskyblue": "#00bfff", "dimgray": "#696969", "dimgrey": "#696969",
+    "dodgerblue": "#1e90ff", "firebrick": "#b22222", "floralwhite": "#fffaf0", "forestgreen": "#228b22",
+    "fuchsia": "#ff00ff", "gainsboro": "#dcdcdc", "ghostwhite": "#f8f8ff", "gold": "#ffd700",
+    "goldenrod": "#daa520", "gray": "#808080", "green": "#008000", "greenyellow": "#adff2f",
+    "grey": "#808080", "honeydew": "#f0fff0", "hotpink": "#ff69b4", "indianred": "#cd5c5c",
+    "indigo": "#4b0082", "ivory": "#fffff0", "khaki": "#f0e68c", "lavender": "#e6e6fa",
+    "lavenderblush": "#fff0f5", "lawngreen": "#7cfc00", "lemonchiffon": "#fffacd", "lightblue": "#add8e6",
+    "lightcoral": "#f08080", "lightcyan": "#e0ffff", "lightgoldenrodyellow": "#fafad2", "lightgray": "#d3d3d3",
+    "lightgreen": "#90ee90", "lightgrey": "#d3d3d3", "lightpink": "#ffb6c1", "lightsalmon": "#ffa07a",
+    "lightseagreen": "#20b2aa", "lightskyblue": "#87cefa", "lightslategray": "#778899", "lightslategrey": "#778899",
+    "lightsteelblue": "#b0c4de", "lightyellow": "#ffffe0", "lime": "#00ff00", "limegreen": "#32cd32",
+    "linen": "#faf0e6", "magenta": "#ff00ff", "maroon": "#800000", "mediumaquamarine": "#66cdaa",
+    "mediumblue": "#0000cd", "mediumorchid": "#ba55d3", "mediumpurple": "#9370db", "mediumseagreen": "#3cb371",
+    "mediumslateblue": "#7b68ee", "mediumspringgreen": "#00fa9a", "mediumturquoise": "#48d1cc", "mediumvioletred": "#c71585",
+    "midnightblue": "#191970", "mintcream": "#f5fffa", "mistyrose": "#ffe4e1", "moccasin": "#ffe4b5",
+    "navajowhite": "#ffdead", "navy": "#000080", "oldlace": "#fdf5e6", "olive": "#808000",
+    "olivedrab": "#6b8e23", "orange": "#ffa500", "orangered": "#ff4500", "orchid": "#da70d6",
+    "palegoldenrod": "#eee8aa", "palegreen": "#98fb98", "paleturquoise": "#afeeee", "palevioletred": "#db7093",
+    "papayawhip": "#ffefd5", "peachpuff": "#ffdab9", "peru": "#cd853f", "pink": "#ffc0cb",
+    "plum": "#dda0dd", "powderblue": "#b0e0e6", "purple": "#800080", "red": "#ff0000",
+    "rosybrown": "#bc8f8f", "royalblue": "#4169e1", "saddlebrown": "#8b4513", "salmon": "#fa8072",
+    "sandybrown": "#f4a460", "seagreen": "#2e8b57", "seashell": "#fff5ee", "sienna": "#a0522d",
+    "silver": "#c0c0c0", "skyblue": "#87ceeb", "slateblue": "#6a5acd", "slategray": "#708090",
+    "slategrey": "#708090", "snow": "#fffafa", "springgreen": "#00ff7f", "steelblue": "#4682b4",
+    "tan": "#d2b48c", "teal": "#008080", "thistle": "#d8bfd8", "tomato": "#ff6347",
+    "turquoise": "#40e0d0", "violet": "#ee82ee", "wheat": "#f5deb3", "white": "#ffffff",
+    "whitesmoke": "#f5f5f5", "yellow": "#ffff00", "yellowgreen": "#9acd32",
 }
+
+
+_COLOR_FUNCTION_RE = re.compile(r"^(rgba?|hsla?)\s*\(([^)]*)\)$", re.I)
+
+
+def _clamp01(value):
+    return min(1.0, max(0.0, value))
+
+
+def _split_color_arguments(text):
+    """Split colour function arguments into (value, is_percentage) pairs."""
+    parts = []
+    for token in re.split(r"[\s,/]+", text.strip()):
+        if not token:
+            continue
+        is_percentage = token.endswith("%")
+        if is_percentage:
+            token = token[:-1]
+        try:
+            parts.append((float(token), is_percentage))
+        except ValueError:
+            return None
+    return parts
+
+
+def _hsl_to_rgb(hue, saturation, lightness):
+    """Convert HSL (hue in degrees, saturation and lightness in 0..1) to RGB."""
+    hue = (hue % 360.0) / 360.0
+
+    if saturation <= 0.0:
+        return (lightness, lightness, lightness)
+
+    def channel(offset):
+        position = (hue + offset) % 1.0
+        if position < 1.0 / 6.0:
+            return pivot_a + (pivot_b - pivot_a) * 6.0 * position
+        if position < 0.5:
+            return pivot_b
+        if position < 2.0 / 3.0:
+            return pivot_a + (pivot_b - pivot_a) * (2.0 / 3.0 - position) * 6.0
+        return pivot_a
+
+    pivot_b = (lightness * (1.0 + saturation) if lightness < 0.5
+               else lightness + saturation - lightness * saturation)
+    pivot_a = 2.0 * lightness - pivot_b
+    return (channel(1.0 / 3.0), channel(0.0), channel(-1.0 / 3.0))
 
 
 def _parse_color(color_str):
     """Return an (r, g, b, a) tuple in 0.0..1.0, or None for 'none'."""
     if not color_str:
         return None
-    s = color_str.strip().lower()
-    if s in ("none", ""):
+    text = str(color_str).strip()
+    lowered = text.lower()
+    if lowered in ("none", ""):
         return None
-    if s == "transparent":
+    if lowered == "transparent":
         return (0.0, 0.0, 0.0, 0.0)
-    if s in NAMED_COLORS:
-        r, g, b = NAMED_COLORS[s]
-        return (r / 255.0, g / 255.0, b / 255.0, 1.0)
-    if s.startswith("#"):
-        hex_val = s[1:]
+    if lowered.startswith("url("):
+        _warn("paint servers such as gradients and patterns are not supported; "
+              "using black")
+        return (0.0, 0.0, 0.0, 1.0)
+    if lowered == "currentcolor":
+        _warn("currentColor is not supported; using black")
+        return (0.0, 0.0, 0.0, 1.0)
+
+    if lowered in NAMED_COLORS:
+        lowered = NAMED_COLORS[lowered]
+
+    if lowered.startswith("#"):
+        hex_val = lowered[1:]
         if len(hex_val) == 3:
-            r, g, b = [int(c * 2, 16) / 255.0 for c in hex_val]
-            return (r, g, b, 1.0)
-        elif len(hex_val) == 4:
-            r, g, b, a = [int(c * 2, 16) / 255.0 for c in hex_val]
+            return tuple(_clamp01(int(c * 2, 16) / 255.0) for c in hex_val) + (1.0,)
+        if len(hex_val) == 4:
+            r, g, b, a = [_clamp01(int(c * 2, 16) / 255.0) for c in hex_val]
             return (r, g, b, a)
-        elif len(hex_val) == 6:
-            r = int(hex_val[0:2], 16) / 255.0
-            g = int(hex_val[2:4], 16) / 255.0
-            b = int(hex_val[4:6], 16) / 255.0
-            return (r, g, b, 1.0)
-        elif len(hex_val) == 8:
-            r = int(hex_val[0:2], 16) / 255.0
-            g = int(hex_val[2:4], 16) / 255.0
-            b = int(hex_val[4:6], 16) / 255.0
-            a = int(hex_val[6:8], 16) / 255.0
-            return (r, g, b, a)
-    if s.startswith("rgb"):
-        nums = [float(x.strip().rstrip("%")) for x in re.findall(r"[-+]?\d*\.?\d+%?", s)]
-        if len(nums) >= 3:
-            is_pct = "%" in s
-            div = 100.0 if is_pct else 255.0
-            r, g, b = nums[0] / div, nums[1] / div, nums[2] / div
-            a = nums[3] if len(nums) >= 4 else 1.0
-            return (r, g, b, a)
+        if len(hex_val) in (6, 8):
+            channels = [_clamp01(int(hex_val[i:i + 2], 16) / 255.0)
+                        for i in range(0, len(hex_val), 2)]
+            if len(channels) == 3:
+                channels.append(1.0)
+            return tuple(channels)
+
+    match = _COLOR_FUNCTION_RE.match(lowered)
+    if match:
+        name, body = match.group(1), match.group(2)
+        parts = _split_color_arguments(body)
+        if not parts or len(parts) < 3:
+            _warn("invalid colour %r; using black" % text)
+            return (0.0, 0.0, 0.0, 1.0)
+        if name.startswith("rgb"):
+            channels = [_clamp01(value / 100.0 if is_percentage else value / 255.0)
+                        for value, is_percentage in parts[:3]]
+        else:
+            hue, is_percentage = parts[0]
+            saturation = parts[1][0] / 100.0
+            lightness = parts[2][0] / 100.0
+            channels = list(_hsl_to_rgb(hue, _clamp01(saturation), _clamp01(lightness)))
+        alpha = 1.0
+        if len(parts) >= 4:
+            value, is_percentage = parts[3]
+            alpha = _clamp01(value / 100.0 if is_percentage else value)
+        return (channels[0], channels[1], channels[2], alpha)
+
+    _warn("unsupported colour %r; using black" % text)
     return (0.0, 0.0, 0.0, 1.0)
 
 
@@ -110,6 +203,27 @@ def _parse_length(val_str, default=0.0, ref_size=100.0):
     if unit == "%":
         return (num / 100.0) * ref_size
     return num * factors.get(unit, 1.0)
+
+
+# --- viewBox alignment ---
+
+# preserveAspectRatio alignment keywords mapped to fractions of the leftover
+# space: 0.0 for min, 0.5 for mid, 1.0 for max, in SVG orientation where YMin
+# is the top edge.
+_ASPECT_ALIGNMENTS = {
+    "xMinYMin": (0.0, 0.0), "xMidYMin": (0.5, 0.0), "xMaxYMin": (1.0, 0.0),
+    "xMinYMid": (0.0, 0.5), "xMidYMid": (0.5, 0.5), "xMaxYMid": (1.0, 0.5),
+    "xMinYMax": (0.0, 1.0), "xMidYMax": (0.5, 1.0), "xMaxYMax": (1.0, 1.0),
+}
+
+
+def _parse_aspect_alignment(value):
+    """Return (x, y) alignment factors from a preserveAspectRatio value."""
+    for token in (value or "").split():
+        alignment = _ASPECT_ALIGNMENTS.get(token)
+        if alignment is not None:
+            return alignment
+    return (0.5, 0.5)
 
 
 # --- 3x3 affine matrices stored as (a, b, c, d, e, f) ---
@@ -205,38 +319,53 @@ def _parse_css_styles(root):
     return css_rules
 
 
+# Properties that an element takes from its parent when it does not set them
+# itself. 'opacity' and 'display' are deliberately absent: neither is inherited.
+INHERITED_PROPERTIES = frozenset((
+    "fill", "fill-opacity", "fill-rule",
+    "stroke", "stroke-width", "stroke-opacity", "stroke-linecap",
+    "stroke-linejoin", "stroke-miterlimit", "stroke-dasharray",
+    "stroke-dashoffset", "visibility",
+))
+
+
 def _get_computed_style(elem, parent_style, css_rules):
-    """Build the effective style of an element from inheritance and CSS."""
-    inherited_keys = {
-        "fill", "fill-opacity", "stroke", "stroke-width", "stroke-opacity",
-        "stroke-linecap", "stroke-linejoin", "stroke-miterlimit", "visibility", "display"
-    }
-    style = {k: v for k, v in parent_style.items() if k in inherited_keys}
+    """Build the effective style of an element.
+
+    Precedence, lowest first: inherited values, presentation attributes, CSS
+    rules by specificity (tag, then class, then id) and finally the inline
+    style attribute. Presentation attributes are ordinary author level
+    declarations, so a rule from a <style> block has to beat them.
+    """
+    style = dict((name, value) for name, value in parent_style.items()
+                 if name in INHERITED_PROPERTIES)
     style["opacity"] = "1.0"
+
+    for name, value in elem.attrib.items():
+        if name != "style":
+            style[name] = value
 
     tag_name = elem.tag.split("}")[-1]
     if tag_name in css_rules:
         style.update(css_rules[tag_name])
 
-    cls_attr = elem.get("class", "")
-    for cls_name in cls_attr.split():
-        if "." + cls_name in css_rules:
-            style.update(css_rules["." + cls_name])
+    for class_name in (elem.get("class") or "").split():
+        rule = css_rules.get("." + class_name)
+        if rule:
+            style.update(rule)
 
-    elem_id = elem.get("id", "")
-    if elem_id and "#" + elem_id in css_rules:
-        style.update(css_rules["#" + elem_id])
+    element_id = elem.get("id")
+    if element_id:
+        rule = css_rules.get("#" + element_id)
+        if rule:
+            style.update(rule)
 
-    for k, v in elem.attrib.items():
-        if k != "style":
-            style[k] = v
-
-    inline_style = elem.get("style", "")
+    inline_style = elem.get("style")
     if inline_style:
-        for decl in inline_style.split(";"):
-            if ":" in decl:
-                k, v = decl.split(":", 1)
-                style[k.strip()] = v.strip()
+        for declaration in inline_style.split(";"):
+            if ":" in declaration:
+                name, value = declaration.split(":", 1)
+                style[name.strip()] = value.strip()
 
     return style
 
@@ -989,15 +1118,27 @@ def svg_to_nuke_roto(svg_path=None, fit_mode="contain", flip_y=True, expand_stro
     target_w = float(fmt.width())
     target_h = float(fmt.height())
 
+    # preserveAspectRatio only decides where the leftover space goes; whether
+    # the result is scaled to fit or to cover is the caller's choice.
+    align_x, align_y = _parse_aspect_alignment(root.get("preserveAspectRatio"))
+    if flip_y:
+        align_y = 1.0 - align_y
+
     if fit_mode == "contain":
         scale_x = scale_y = min(target_w / svg_w, target_h / svg_h)
-        offset_x = (target_w - svg_w * scale_x) * 0.5
-        offset_y = (target_h - svg_h * scale_y) * 0.5
+        offset_x = (target_w - svg_w * scale_x) * align_x
+        offset_y = (target_h - svg_h * scale_y) * align_y
+    elif fit_mode == "cover":
+        scale_x = scale_y = max(target_w / svg_w, target_h / svg_h)
+        offset_x = (target_w - svg_w * scale_x) * align_x
+        offset_y = (target_h - svg_h * scale_y) * align_y
     elif fit_mode == "stretch":
         scale_x = target_w / svg_w
         scale_y = target_h / svg_h
         offset_x, offset_y = 0.0, 0.0
     else:
+        if fit_mode != "none":
+            _warn("unknown fit mode %r; using 'none'" % fit_mode)
         scale_x = scale_y = 1.0
         offset_x, offset_y = 0.0, 0.0
 
@@ -1074,8 +1215,11 @@ def svg_to_nuke_roto(svg_path=None, fit_mode="contain", flip_y=True, expand_stro
             return
 
         style = _get_computed_style(elem, parent_style, css_rules)
-        if style.get("visibility") == "hidden" or style.get("display") == "none":
+        # display:none hides the whole subtree, visibility only this element,
+        # because a child is allowed to switch it back to visible.
+        if (style.get("display") or "").strip() == "none":
             return
+        hidden = (style.get("visibility") or "").strip() in ("hidden", "collapse")
 
         local_mat = _parse_transform(elem.get("transform"))
         cur_mat = _mat_mul(parent_mat, local_mat)
@@ -1106,6 +1250,9 @@ def svg_to_nuke_roto(svg_path=None, fit_mode="contain", flip_y=True, expand_stro
 
             for child in elem:
                 walk_element(child, target_layer, cur_mat, style)
+            return
+
+        if hidden:
             return
 
         raw_subpaths = _shape_element_to_subpaths(tag_name, elem.attrib, svg_w, svg_h)

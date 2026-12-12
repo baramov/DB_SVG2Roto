@@ -167,6 +167,51 @@ CASES = {
         "samples": [(30, 270, 1.0), (120, 150, 0.0)],
     },
 
+    # Presentation attributes lose to rules from a <style> block, and within
+    # the block a class beats a tag while an id beats a class.
+    "css_cascade": {
+        "format": (200, 200),
+        "shape_count": 3,
+        "shapes": [
+            {"attributes": {"r": 0.0, "g": 1.0, "b": 0.0}},
+            {"attributes": {"r": 1.0, "g": 0.0, "b": 0.0}},
+            {"attributes": {"r": 0.0, "g": 0.0, "b": 1.0}},
+        ],
+    },
+
+    # navy, the grey spelling, rgb() with percentages and hsl().
+    "colors": {
+        "format": (200, 200),
+        "shape_count": 4,
+        "shapes": [
+            {"attributes": {"r": 0.0, "g": 0.0, "b": 0.502}},
+            {"attributes": {"r": 0.502, "g": 0.502, "b": 0.502}},
+            {"attributes": {"r": 1.0, "g": 0.0, "b": 0.0}},
+            {"attributes": {"r": 0.0, "g": 1.0, "b": 0.0}},
+        ],
+    },
+
+    # display:none removes the subtree, visibility:hidden only the element and
+    # a child may switch visibility back on.
+    "display_visibility": {
+        "format": (200, 200),
+        "shape_count": 2,
+        "samples": [(75, 170, 0.0), (125, 170, 1.0), (170, 170, 1.0)],
+    },
+
+    # preserveAspectRatio="xMinYMin meet" puts the viewBox against the top
+    # left of the format instead of centring it.
+    "aspect_align": {
+        "format": (200, 200),
+        "options": {"fit_mode": "contain"},
+        "shape_count": 1,
+        "shapes": [{
+            "points": [(0, 200), (200, 200), (200, 190), (0, 190)],
+            "zero_tangents": True,
+        }],
+        "samples": [(100, 195, 1.0), (100, 100, 0.0)],
+    },
+
     # C and S. The S control point is the reflection of the previous one.
     # The straight closing edge has no handles, hence the zero tangents.
     "curve_cubic": {

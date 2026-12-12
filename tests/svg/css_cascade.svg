@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="200" height="200" viewBox="0 0 200 200">
+  <style>
+    rect { fill: #00ff00; }
+    .override { fill: #ff0000; }
+    #byid { fill: #0000ff; }
+  </style>
+  <rect id="bytag" x="10" y="10" width="40" height="40"/>
+  <rect id="byclass" class="override" x="70" y="10" width="40" height="40" fill="#ffff00"/>
+  <rect id="byid" class="override" x="130" y="10" width="40" height="40" fill="#ffff00"/>
+</svg>
