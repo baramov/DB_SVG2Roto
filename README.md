@@ -2,6 +2,8 @@
 
 A toolset for Foundry Nuke. Converts SVG files into editable Roto shapes.
 
+<p align="center"><img width="2400" height="1500" alt="DB_SVG2Roto" src="https://github.com/user-attachments/assets/b8e0038c-4be8-4dae-a19b-904b281daaa2" /></p>
+
 ---
 
 ## Core Features
