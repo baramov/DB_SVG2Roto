@@ -145,7 +145,7 @@ CASES = {
 
     "hole_evenodd": {
         "format": (200, 200),
-        "shape_count": 1,
+        "shape_count": 2,
         "samples": [(30, 30, 1.0), (100, 100, 0.0)],
     },
 
@@ -157,7 +157,7 @@ CASES = {
 
     "hole_nested3": {
         "format": (200, 200),
-        "shape_count": 2,
+        "shape_count": 3,
         "samples": [(30, 30, 1.0), (65, 65, 0.0), (100, 100, 1.0)],
     },
 
@@ -167,7 +167,7 @@ CASES = {
     # expected, the samples below avoid the broken region.
     "hole_overflow": {
         "format": (300, 300),
-        "shape_count": 1,
+        "shape_count": 2,
         "warnings": ["a hole is not fully inside its outline"],
     },
 
@@ -336,6 +336,7 @@ CASES = {
     "backdrop_contour": {
         "format": (200, 200),
         "output": "rgba",
+        "options": {"hole_mode": "contour"},
         "shape_count": 2,
         "colors": [
             (30, 30, (1.0, 0.8, 0.0)),
@@ -362,7 +363,6 @@ CASES = {
     "backdrop": {
         "format": (200, 200),
         "output": "rgba",
-        "options": {"hole_mode": "subtract"},
         "shape_count": 3,
         "colors": [
             (30, 30, (1.0, 0.8, 0.0)),

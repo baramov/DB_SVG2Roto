@@ -8,6 +8,83 @@ import nuke.rotopaint as rp
 
 
 # ------------------------------------------------------------------------------
+# FEATHER CURVES
+# ------------------------------------------------------------------------------
+
+_INNERMOST_BRACES = re.compile(r"\{([^{}]*)\}")
+
+
+def _brace_end(text, start):
+    """Index just past the brace block that starts at `start`."""
+    depth = 0
+    for index in range(start, len(text)):
+        if text[index] == "{":
+            depth += 1
+        elif text[index] == "}":
+            depth -= 1
+            if depth == 0:
+                return index + 1
+    return len(text)
+
+
+def _rewrite_curves(text):
+    """Rewrite every shape so its feather curve follows the outline.
+
+    A shape built through the Python API always carries a second curve whose
+    points are all empty. Nuke then has no feather position for the shape and
+    draws the feather curve towards the frame origin, so the shape looks
+    feathered across the whole canvas. Nuke's own save files write the points
+    as '{px ...}' followed by 'idem' instead, meaning the feather curve is the
+    outline itself, and that is the form emitted here.
+    """
+    out = text
+    search = 0
+    while True:
+        group = out.find("{curvegroup ", search)
+        if group < 0:
+            break
+        group_end = _brace_end(out, group)
+
+        main_curve = out.find("{cc", group)
+        if main_curve >= 0:
+            points = out.find("{p", main_curve)
+            if points >= 0 and points < group_end:
+                points_end = _brace_end(out, points)
+                pairs = []
+                for entry in _INNERMOST_BRACES.findall(out[points:points_end]):
+                    values = entry.split()
+                    if len(values) >= 2:
+                        pairs.append("      {%s %s}" % (values[0], values[1]))
+                if pairs:
+                    replacement = "{px x41880000\n" + "\n".join(pairs) + "}"
+                    out = out[:points] + replacement + out[points_end:]
+                    group_end = _brace_end(out, group)
+
+        feather_curve = out.find("{cc", main_curve + 3)
+        if 0 <= feather_curve < group_end:
+            feather_end = _brace_end(out, feather_curve)
+            out = out[:feather_curve].rstrip() + " idem" + out[feather_end:]
+
+        search = _brace_end(out, group)
+    return out
+
+
+def _normalise_feather_curves(knob):
+    """Apply the feather curve rewrite to a whole curves knob."""
+    try:
+        script = knob.toScript(False)
+    except Exception:
+        return
+    patched = _rewrite_curves(script)
+    if patched == script:
+        return
+    try:
+        knob.fromScript(patched)
+    except Exception as error:
+        _warn("could not normalise the feather curves: %s" % error)
+
+
+# ------------------------------------------------------------------------------
 # WARNINGS
 # ------------------------------------------------------------------------------
 
@@ -1438,7 +1515,7 @@ def _build_stroke_polygons(pts, width, is_closed, linecap="butt", linejoin="mite
 
 def svg_to_nuke_roto(svg_path=None, node_class="Roto", fit_mode="none",
                      flip_y=True, expand_strokes=True, reuse_selection=True,
-                     hole_mode="contour"):
+                     hole_mode="subtract"):
     """Convert an SVG file into a Nuke Roto node and return the node.
 
     svg_path         file to read, a file dialog is shown when it is omitted
@@ -1850,6 +1927,7 @@ def svg_to_nuke_roto(svg_path=None, node_class="Roto", fit_mode="none",
     base_layer.name = root_descriptor["name"]
     materialize(root_descriptor, base_layer)
     root_layer.append(base_layer)
+    _normalise_feather_curves(curves_knob)
     curves_knob.changed()
     return node
 
