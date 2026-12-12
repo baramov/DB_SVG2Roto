@@ -10,7 +10,7 @@ A toolset for Foundry Nuke. Converts SVG files into editable Roto shapes.
 - **Real holes:** every contour of a compound path becomes its own shape, and a hole carries the `minus` blend mode so it subtracts itself out of the matte. Both `fill-rule="nonzero"` (winding direction) and `fill-rule="evenodd"` (nesting depth) are honoured. `hole_mode="contour"` offers the other reading instead: a hole is walked into the contour around it, which reveals the element below but leaves a visible cut in the outline.
 - **Document structure:** nested `<g>` elements become layers, `transform` (translate, scale, rotate, skew, matrix) is baked into the points, `<use>` resolves references through both `href` and `xlink:href` including groups inside `<defs>`, and overlapping elements keep their paint order.
 - **Styling:** `<style>` blocks with tag, class and id selectors, inline `style`, presentation attributes, inheritance, `opacity`, `fill-opacity`, `stroke-opacity`, `display: none` and `visibility: hidden`. All 147 SVG 1.1 colour keywords plus `#rgb`, `#rgba`, `#rrggbb`, `#rrggbbaa`, `rgb()`, `rgba()`, `hsl()` and `hsla()` with per component percentages.
-- **Strokes:** expanded into filled outlines, honouring `stroke-width` and `stroke-linecap`, where a closed subpath produces a proper ring. `stroke-linejoin` is approximated: the miter limit is respected, but round and bevel joins become flat corners.
+- **Strokes:** expanded into filled outlines by default, honouring `stroke-width` and `stroke-linecap`, where a closed subpath produces a proper ring. `stroke-linejoin` is approximated: the miter limit is respected, but round and bevel joins become flat corners. `stroke_mode="spline"` keeps the centreline as an open spline with a width instead, which is far lighter to work with and lets Nuke draw the joins.
 - **Placement:** one SVG unit per pixel by default, or `contain`, `cover` and `stretch` to map the viewBox onto the node format. `preserveAspectRatio` alignment is honoured.
 - **Robustness:** malformed path data stops with a warning instead of raising or hanging, and features that cannot be converted are reported rather than silently dropped.
 
@@ -58,6 +58,7 @@ print(db_svg2roto.get_warnings())
 | `flip_y` | `True` | Mirror the Y axis, which SVG needs because it counts downwards. |
 | `expand_strokes` | `True` | Convert strokes into filled outlines. |
 | `reuse_selection` | `True` | Add shapes to the selected Roto instead of creating a node. An existing node is only reused when exactly one is selected. |
+| `stroke_mode` | `"outline"` | `"outline"` expands strokes into filled contours. `"spline"` keeps the centreline and draws it as an open spline with a width, which needs far fewer points but leaves joins and caps to Nuke. |
 | `hole_mode` | `"subtract"` | `"subtract"` cuts holes with the minus blend mode, which keeps every contour as its own editable shape but also removes everything composited before the hole, so layered artwork flattens. `"contour"` walks each hole into the contour containing it instead, which preserves layering at the cost of a visible cut in the shape outline. |
 
 ---

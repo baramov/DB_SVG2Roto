@@ -389,6 +389,20 @@ CASES = {
         ],
     },
 
+    # The same kind of stroke kept as an open spline with a width, which is far
+    # lighter than an outline: two points instead of a polygon.
+    "stroke_spline": {
+        "format": (200, 200),
+        "options": {"stroke_mode": "spline"},
+        "shape_count": 1,
+        "shapes": [{
+            "name": "Path_1_Stroke_1",
+            "points": [(20, 100), (180, 100)],
+            "zero_tangents": True,
+        }],
+        "samples": [(100, 100, 1.0), (100, 96, 1.0), (100, 104, 0.0)],
+    },
+
     # A closed stroke has to become a ring: outer loop minus inner loop.
     "stroke_ring": {
         "format": (200, 200),

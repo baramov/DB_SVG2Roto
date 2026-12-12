@@ -27,40 +27,87 @@ def _brace_end(text, start):
     return len(text)
 
 
-def _rewrite_curves(text):
-    """Rewrite every shape so its feather curve follows the outline.
+_OPEN_SPLINE_FLAG = 1 << 20
 
-    A shape built through the Python API always carries a second curve whose
-    points are all empty. Nuke then has no feather position for the shape and
-    draws the feather curve towards the frame origin, so the shape looks
-    feathered across the whole canvas. Nuke's own save files write the points
-    as '{px ...}' followed by 'idem' instead, meaning the feather curve is the
-    outline itself, and that is the form emitted here.
+
+def _rewrite_curves(text, open_shapes=None):
+    """Rewrite the serialised curves knob before it is handed to the node.
+
+    Two corrections are applied. Every shape gets a feather curve that follows
+    its outline: a shape built through the Python API carries a second curve
+    with no points at all, and Nuke then draws the feather towards the origin.
+    Shapes listed in `open_shapes` are in addition turned into open splines,
+    which needs the open bit on the group header and on the curve flags, the
+    point list head 'px 1' and a width block on every point.
     """
+    open_shapes = open_shapes or {}
     out = text
     search = 0
     while True:
         group = out.find("{curvegroup ", search)
         if group < 0:
             break
-        group_end = _brace_end(out, group)
 
+        name_start = group + len("{curvegroup ")
+        name_end = out.index(" ", name_start)
+        flags_start = name_end + 1
+        flags_end = out.index(" ", flags_start)
+        name = out[name_start:name_end]
+        open_width = open_shapes.get(name)
+
+        if open_width is not None:
+            out = (out[:flags_start]
+                   + str(int(out[flags_start:flags_end]) | _OPEN_SPLINE_FLAG)
+                   + out[flags_end:])
+
+        group_end = _brace_end(out, group)
         main_curve = out.find("{cc", group)
+
+        if main_curve >= 0 and open_width is not None:
+            flag_start = out.find("{f ", main_curve)
+            flag_end = out.find("}", flag_start)
+            if 0 <= flag_start < flag_end:
+                value = int(out[flag_start + len("{f "):flag_end]) | _OPEN_SPLINE_FLAG
+                out = out[:flag_start] + "{f %d" % value + out[flag_end:]
+                group_end = _brace_end(out, group)
+
         if main_curve >= 0:
             points = out.find("{p", main_curve)
             if points >= 0 and points < group_end:
                 points_end = _brace_end(out, points)
-                pairs = []
-                for entry in _INNERMOST_BRACES.findall(out[points:points_end]):
+                entries = []
+                for position, entry in enumerate(
+                        _INNERMOST_BRACES.findall(out[points:points_end])):
                     values = entry.split()
-                    if len(values) >= 2:
-                        pairs.append("      {%s %s}" % (values[0], values[1]))
-                if pairs:
-                    replacement = "{px x41880000\n" + "\n".join(pairs) + "}"
-                    out = out[:points] + replacement + out[points_end:]
+                    if len(values) < 2:
+                        continue
+                    if open_width is not None and position % 3 == 1:
+                        # centre point, carrying its own width and falloff
+                        entries.append("      {{a osw {{1 1}} osf {{1 0}}}  %s %s}"
+                                       % (values[0], values[1]))
+                    else:
+                        entries.append("      {%s %s}" % (values[0], values[1]))
+                if entries:
+                    head = "{px 1" if open_width is not None else "{px x41880000"
+                    out = (out[:points] + head + "\n" + "\n".join(entries) + "}"
+                           + out[points_end:])
                     group_end = _brace_end(out, group)
 
-        feather_curve = out.find("{cc", main_curve + 3)
+        if open_width is not None:
+            # the shape attributes come after its transform; searching from the
+            # curvegroup start would hit the per point osw block inside {px
+            transform = out.find("{tx ", group)
+            attribute_start = out.find("{a ", transform) if transform >= 0 else -1
+            if 0 <= attribute_start < group_end:
+                attribute_end = _brace_end(out, attribute_start)
+                attribute = out[attribute_start:attribute_end]
+                attribute = attribute.replace("{a ", "{a osbe 0 osee 0 ", 1)
+                attribute = re.sub(r"osw [^ }\n]+", "osw %.6g" % (open_width * 0.5),
+                                   attribute, count=1)
+                out = out[:attribute_start] + attribute + out[attribute_end:]
+                group_end = _brace_end(out, group)
+
+        feather_curve = out.find("{cc", main_curve + 3) if main_curve >= 0 else -1
         if 0 <= feather_curve < group_end:
             feather_end = _brace_end(out, feather_curve)
             out = out[:feather_curve].rstrip() + " idem" + out[feather_end:]
@@ -69,13 +116,13 @@ def _rewrite_curves(text):
     return out
 
 
-def _normalise_feather_curves(knob):
-    """Apply the feather curve rewrite to a whole curves knob."""
+def _normalise_feather_curves(knob, open_shapes=None):
+    """Apply the serialisation rewrite to a whole curves knob."""
     try:
         script = knob.toScript(False)
     except Exception:
         return
-    patched = _rewrite_curves(script)
+    patched = _rewrite_curves(script, open_shapes)
     if patched == script:
         return
     try:
@@ -1496,7 +1543,7 @@ def _build_stroke_polygons(pts, width, is_closed, linecap="butt", linejoin="mite
 
 def svg_to_nuke_roto(svg_path=None, node_class="Roto", fit_mode="none",
                      flip_y=True, expand_strokes=True, reuse_selection=True,
-                     hole_mode="subtract"):
+                     hole_mode="subtract", stroke_mode="outline"):
     """Convert an SVG file into a Nuke Roto node and return the node.
 
     svg_path         file to read, a file dialog is shown when it is omitted
@@ -1506,6 +1553,10 @@ def svg_to_nuke_roto(svg_path=None, node_class="Roto", fit_mode="none",
     flip_y           mirror the Y axis, which SVG needs because it counts down
     expand_strokes   convert strokes into filled outlines
     reuse_selection  add shapes to the selected Roto instead of creating one
+    stroke_mode      "outline" expands strokes into filled outlines;
+                     "spline" keeps the centreline and draws it as an open
+                     spline with a width, which is far lighter but leaves the
+                     joins and caps to Nuke
     hole_mode        "contour" walks each hole into the contour that contains
                      it, so the hole shows whatever is painted below, which is
                      what an SVG does; "subtract" cuts holes with the minus
@@ -1521,6 +1572,9 @@ def svg_to_nuke_roto(svg_path=None, node_class="Roto", fit_mode="none",
     if hole_mode not in ("subtract", "contour"):
         _warn("unknown hole mode %r; using 'subtract'" % hole_mode)
         hole_mode = "subtract"
+    if stroke_mode not in ("outline", "spline"):
+        _warn("unknown stroke mode %r; using 'outline'" % stroke_mode)
+        stroke_mode = "outline"
     tree = ET.parse(svg_path)
     root = tree.getroot()
     css_rules = _parse_css_styles(root)
@@ -1619,13 +1673,41 @@ def svg_to_nuke_roto(svg_path=None, node_class="Roto", fit_mode="none",
             ))
         return points
 
+    def open_bezier_points(segments):
+        """Control points for an open shape: one per segment plus its end."""
+        points = []
+        for index, segment in enumerate(segments):
+            center = to_nuke_xy(segment.start[0], segment.start[1])
+            right = to_nuke_xy(segment.control1[0], segment.control1[1])
+            if index == 0:
+                left = center
+            else:
+                previous = segments[index - 1]
+                left = to_nuke_xy(previous.control2[0], previous.control2[1])
+            points.append((
+                center,
+                (left[0] - center[0], left[1] - center[1]),
+                (right[0] - center[0], right[1] - center[1]),
+            ))
+        last = segments[-1]
+        center = to_nuke_xy(last.end[0], last.end[1])
+        left = to_nuke_xy(last.control2[0], last.control2[1])
+        points.append((
+            center,
+            (left[0] - center[0], left[1] - center[1]),
+            (0.0, 0.0),
+        ))
+        return points
+
     def polygon_points(polygon):
         """Build zero tangent control points from a polygon outline."""
         return [(to_nuke_xy(x, y), (0.0, 0.0), (0.0, 0.0)) for x, y in polygon]
 
-    def shape_descriptor(points, name, color_rgb, opacity, blend_mode=0.0):
+    def shape_descriptor(points, name, color_rgb, opacity, blend_mode=0.0,
+                         open_width=None):
         return {"kind": "shape", "name": name, "points": points,
-                "color": color_rgb, "opacity": opacity, "blend": blend_mode}
+                "color": color_rgb, "opacity": opacity, "blend": blend_mode,
+                "open_width": open_width}
 
     def layer_descriptor(name, opacity=1.0):
         return {"kind": "layer", "name": name, "opacity": opacity, "children": []}
@@ -1634,7 +1716,7 @@ def svg_to_nuke_roto(svg_path=None, node_class="Roto", fit_mode="none",
     # leaves the curve knob in a state where creating another shape segfaults,
     # so child order has to come from appending in the right order rather than
     # from inserting at the front.
-    def materialize(descriptor, parent_layer):
+    def materialize(descriptor, parent_layer, open_shapes):
         # Nuke composites the last child of a layer first, while the descriptor
         # children are in paint order from bottom to top, so walk backwards.
         for child in reversed(descriptor["children"]):
@@ -1643,7 +1725,7 @@ def svg_to_nuke_roto(svg_path=None, node_class="Roto", fit_mode="none",
                 layer.name = child["name"]
                 if child["opacity"] < 1.0:
                     layer.getAttributes().set("opc", child["opacity"])
-                materialize(child, layer)
+                materialize(child, layer, open_shapes)
                 parent_layer.append(layer)
                 continue
 
@@ -1668,6 +1750,8 @@ def svg_to_nuke_roto(svg_path=None, node_class="Roto", fit_mode="none",
                 attributes.set("b", child["color"][2])
             if child["blend"]:
                 attributes.set("bm", child["blend"])
+            if child["open_width"] is not None:
+                open_shapes[shape.name] = child["open_width"]
             parent_layer.append(shape)
 
     # Element lookup by id, used to resolve <use href="#...">
@@ -1873,28 +1957,43 @@ def svg_to_nuke_roto(svg_path=None, node_class="Roto", fit_mode="none",
                 _warn("dashed strokes are not supported; the stroke is drawn solid")
 
             stroke_shapes = []
-            for index, entry in enumerate(subpaths_data):
-                polygon = entry["polygon"]
-                if len(polygon) < 2:
-                    continue
-                outlines = _build_stroke_polygons(
-                    polygon, stroke_w, entry["closed"],
-                    linecap=linecap, linejoin=linejoin, miter_limit=miter_limit)
-                if not outlines:
-                    continue
+            if stroke_mode == "spline":
+                # The centreline straight from the SVG, drawn as an open spline
+                # with a width. The joins and caps are then Nuke's own, so the
+                # stroke options from the SVG are ignored.
+                for index, entry in enumerate(subpaths_data):
+                    if not entry["segments"]:
+                        continue
+                    stroke_shapes.append(shape_descriptor(
+                        open_bezier_points(entry["segments"]),
+                        "%s_Stroke_%d" % (base_name, index + 1),
+                        stroke_rgb,
+                        final_stroke_op,
+                        open_width=stroke_w,
+                    ))
+            else:
+                for index, entry in enumerate(subpaths_data):
+                    polygon = entry["polygon"]
+                    if len(polygon) < 2:
+                        continue
+                    outlines = _build_stroke_polygons(
+                        polygon, stroke_w, entry["closed"],
+                        linecap=linecap, linejoin=linejoin, miter_limit=miter_limit)
+                    if not outlines:
+                        continue
 
-                if len(outlines) == 1:
-                    outline = outlines[0]
-                else:
-                    outer, inner = _order_ring(outlines)
-                    outline = _band_contour(outer, [inner], [outer, inner])
+                    if len(outlines) == 1:
+                        outline = outlines[0]
+                    else:
+                        outer, inner = _order_ring(outlines)
+                        outline = _band_contour(outer, [inner], [outer, inner])
 
-                stroke_shapes.append(shape_descriptor(
-                    polygon_points(outline),
-                    "%s_Stroke_%d" % (base_name, index + 1),
-                    stroke_rgb,
-                    final_stroke_op,
-                ))
+                    stroke_shapes.append(shape_descriptor(
+                        polygon_points(outline),
+                        "%s_Stroke_%d" % (base_name, index + 1),
+                        stroke_rgb,
+                        final_stroke_op,
+                    ))
 
             if stroke_shapes:
                 stroke_desc = layer_descriptor("%s_Stroke" % base_name)
@@ -1910,9 +2009,10 @@ def svg_to_nuke_roto(svg_path=None, node_class="Roto", fit_mode="none",
 
     base_layer = rp.Layer(curves_knob)
     base_layer.name = root_descriptor["name"]
-    materialize(root_descriptor, base_layer)
+    open_shapes = {}
+    materialize(root_descriptor, base_layer, open_shapes)
     root_layer.append(base_layer)
-    _normalise_feather_curves(curves_knob)
+    _normalise_feather_curves(curves_knob, open_shapes)
     curves_knob.changed()
     return node
 
