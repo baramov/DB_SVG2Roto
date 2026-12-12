@@ -24,6 +24,7 @@ import math
 import itertools
 import traceback
 import xml.etree.ElementTree as ET
+from functools import partial
 import nuke
 import nuke.rotopaint as rp
 
@@ -335,6 +336,15 @@ NAMED_COLORS = {
 
 _COLOR_FUNCTION_RE = re.compile(r"^(rgba?|hsla?)\s*\(([^)]*)\)$", re.I)
 
+_OPAQUE_BLACK = (0.0, 0.0, 0.0, 1.0)
+
+# Special keywords that need no parsing. 'none' and the empty string mean
+# "no paint"; transparent is black with zero alpha.
+_SPECIAL_COLORS = {"none": None, "": None, "transparent": (0.0, 0.0, 0.0, 0.0)}
+
+# Hex digit count -> digits per channel.
+_HEX_WIDTHS = {3: 1, 4: 1, 6: 2, 8: 2}
+
 
 def _clamp01(value):
     return min(1.0, max(0.0, value))
@@ -379,64 +389,84 @@ def _hsl_to_rgb(hue, saturation, lightness):
     return (channel(1.0 / 3.0), channel(0.0), channel(-1.0 / 3.0))
 
 
+def _parse_hex_color(hex_val):
+    """(r, g, b, a) from lower-case hex digits without the '#'.
+
+    Returns None for a digit count SVG does not define, so the caller can
+    fall through. NOTE: invalid digits raise ValueError — current behaviour,
+    pinned by the unit suite; guarding it is a separate behaviour change.
+    """
+    width = _HEX_WIDTHS.get(len(hex_val))
+    if width is None:
+        return None
+    channels = []
+    for index in range(0, len(hex_val), width):
+        digits = hex_val[index:index + width]
+        if width == 1:
+            digits = digits * 2  # #rgb is shorthand for #rrggbb
+        channels.append(_clamp01(int(digits, 16) / 255.0))
+    if len(channels) == 3:
+        channels.append(1.0)
+    return tuple(channels)
+
+
+def _hsl_channels(parts):
+    """RGB channels from the first three hsl() arguments."""
+    hue = parts[0][0]
+    saturation = parts[1][0] / 100.0 if parts[1][1] else parts[1][0]
+    lightness = parts[2][0] / 100.0 if parts[2][1] else parts[2][0]
+    return list(_hsl_to_rgb(hue, _clamp01(saturation), _clamp01(lightness)))
+
+
+def _parse_color_function(match, text):
+    """Resolve an rgb()/rgba()/hsl()/hsla() match; text is for warnings."""
+    name, body = match.group(1), match.group(2)
+    parts = _split_color_arguments(body)
+    if not parts or len(parts) < 3:
+        _warn("invalid colour %r; using black" % text)
+        return _OPAQUE_BLACK
+    if name.startswith("rgb"):
+        channels = [_clamp01(value / 100.0 if is_percentage else value / 255.0)
+                    for value, is_percentage in parts[:3]]
+    else:
+        channels = _hsl_channels(parts)
+    alpha = 1.0
+    if len(parts) >= 4:
+        value, is_percentage = parts[3]
+        alpha = _clamp01(value / 100.0 if is_percentage else value)
+    return (channels[0], channels[1], channels[2], alpha)
+
+
 def _parse_color(color_str):
     """Return an (r, g, b, a) tuple in 0.0..1.0, or None for 'none'."""
     if not color_str:
         return None
     text = str(color_str).strip()
     lowered = text.lower()
-    if lowered in ("none", ""):
-        return None
-    if lowered == "transparent":
-        return (0.0, 0.0, 0.0, 0.0)
+    if lowered in _SPECIAL_COLORS:
+        return _SPECIAL_COLORS[lowered]
     if lowered.startswith("url("):
         _warn("paint servers such as gradients and patterns are not supported; "
               "using black")
-        return (0.0, 0.0, 0.0, 1.0)
+        return _OPAQUE_BLACK
     if lowered == "currentcolor":
         _warn("currentColor is not supported; using black")
-        return (0.0, 0.0, 0.0, 1.0)
+        return _OPAQUE_BLACK
 
     if lowered in NAMED_COLORS:
         lowered = NAMED_COLORS[lowered]
 
     if lowered.startswith("#"):
-        hex_val = lowered[1:]
-        if len(hex_val) == 3:
-            return tuple(_clamp01(int(c * 2, 16) / 255.0) for c in hex_val) + (1.0,)
-        if len(hex_val) == 4:
-            r, g, b, a = [_clamp01(int(c * 2, 16) / 255.0) for c in hex_val]
-            return (r, g, b, a)
-        if len(hex_val) in (6, 8):
-            channels = [_clamp01(int(hex_val[i:i + 2], 16) / 255.0)
-                        for i in range(0, len(hex_val), 2)]
-            if len(channels) == 3:
-                channels.append(1.0)
-            return tuple(channels)
+        rgba = _parse_hex_color(lowered[1:])
+        if rgba is not None:
+            return rgba
 
     match = _COLOR_FUNCTION_RE.match(lowered)
     if match:
-        name, body = match.group(1), match.group(2)
-        parts = _split_color_arguments(body)
-        if not parts or len(parts) < 3:
-            _warn("invalid colour %r; using black" % text)
-            return (0.0, 0.0, 0.0, 1.0)
-        if name.startswith("rgb"):
-            channels = [_clamp01(value / 100.0 if is_percentage else value / 255.0)
-                        for value, is_percentage in parts[:3]]
-        else:
-            hue = parts[0][0]
-            saturation = parts[1][0] / 100.0 if parts[1][1] else parts[1][0]
-            lightness = parts[2][0] / 100.0 if parts[2][1] else parts[2][0]
-            channels = list(_hsl_to_rgb(hue, _clamp01(saturation), _clamp01(lightness)))
-        alpha = 1.0
-        if len(parts) >= 4:
-            value, is_percentage = parts[3]
-            alpha = _clamp01(value / 100.0 if is_percentage else value)
-        return (channels[0], channels[1], channels[2], alpha)
+        return _parse_color_function(match, text)
 
     _warn("unsupported colour %r; using black" % text)
-    return (0.0, 0.0, 0.0, 1.0)
+    return _OPAQUE_BLACK
 
 
 _LENGTH_UNITS = {
@@ -862,262 +892,342 @@ class _PathScanner(object):
         return self.read_number() != 0.0
 
 
+def _read_pair(scanner, point, relative):
+    """One (x, y) argument group, resolved against the current point."""
+    x = scanner.read_number()
+    y = scanner.read_number()
+    if relative:
+        return (point[0] + x, point[1] + y)
+    return (x, y)
+
+
+def _resolve_command(scanner, command):
+    """Return (command, stop_message) for the next argument group.
+
+    An explicit command letter always wins. Implicit repetition continues
+    the previous command, except before any moveto or after a closepath,
+    where SVG error processing stops the parse with a warning.
+    """
+    letter = scanner.peek_command()
+    if letter is not None:
+        return scanner.read_command(), None
+    if command is None:
+        return None, "path data does not start with a moveto; the rest is ignored"
+    if command in "Zz":
+        return None, "unexpected data after closepath; the rest is ignored"
+    return command, None
+
+
+class _PathParser:
+    """Command dispatcher for the path 'd' grammar.
+
+    Each handler reads ONE argument group and returns its segments; the
+    dispatch loop owns implicit repetition, so every command shares it.
+    The parser state (current point, subpath start, reflection controls)
+    lives here; handlers mutate it as they read.
+    """
+
+    def __init__(self, text):
+        self.scanner = _PathScanner(text)
+        self.point = (0.0, 0.0)
+        self.subpath_start = (0.0, 0.0)
+        self.cubic_control = None
+        self.quad_control = None
+        self.subpaths = []
+        self.segments = []
+        self.command = None
+
+    def finish(self, closed):
+        if self.segments:
+            self.subpaths.append((list(self.segments), closed))
+            del self.segments[:]
+
+    def close_subpath(self):
+        if self.segments and _gap(self.point, self.subpath_start) > 1e-6:
+            self.segments.append(CubicSeg.from_line(self.point, self.subpath_start))
+        self.finish(True)
+        self.point = self.subpath_start
+        self.cubic_control = None
+        self.quad_control = None
+
+    def parse(self):
+        scanner = self.scanner
+        try:
+            while not scanner.at_end():
+                position = scanner.pos
+                self.command, stop = _resolve_command(scanner, self.command)
+                if stop is not None:
+                    _warn(stop)
+                    break
+
+                upper = self.command.upper()
+                relative = self.command.islower()
+                if upper == "Z":
+                    self.close_subpath()
+                else:
+                    handler = _PATH_HANDLERS[upper]
+                    if upper == "M":
+                        # The first group is the moveto; implicit repetitions
+                        # are linetos with the same absoluteness.
+                        self.segments.extend(handler(self, relative))
+                        handler = _PATH_HANDLERS["L"]
+                        self.command = "l" if relative else "L"
+                    while scanner.next_is_number():
+                        self.segments.extend(handler(self, relative))
+
+                if scanner.pos == position:
+                    _warn("path data parser made no progress; the rest is ignored")
+                    break
+
+        except _PathDataError as error:
+            _warn("invalid path data: %s" % error)
+
+        self.finish(False)
+        return self.subpaths
+
+
+def _path_moveto(parser, relative):
+    target = _read_pair(parser.scanner, parser.point, relative)
+    parser.finish(False)
+    parser.point = target
+    parser.subpath_start = target
+    parser.cubic_control = None
+    parser.quad_control = None
+    return []
+
+
+def _path_lineto(parser, relative):
+    start = parser.point
+    target = _read_pair(parser.scanner, start, relative)
+    parser.point = target
+    parser.cubic_control = None
+    parser.quad_control = None
+    return [CubicSeg.from_line(start, target)]
+
+
+def _path_horizontal(parser, relative):
+    start = parser.point
+    x = parser.scanner.read_number()
+    if relative:
+        x += start[0]
+    target = (x, start[1])
+    parser.point = target
+    parser.cubic_control = None
+    parser.quad_control = None
+    return [CubicSeg.from_line(start, target)]
+
+
+def _path_vertical(parser, relative):
+    start = parser.point
+    y = parser.scanner.read_number()
+    if relative:
+        y += start[1]
+    target = (start[0], y)
+    parser.point = target
+    parser.cubic_control = None
+    parser.quad_control = None
+    return [CubicSeg.from_line(start, target)]
+
+
+def _path_cubic(parser, relative):
+    start = parser.point
+    scanner = parser.scanner
+    control1 = _read_pair(scanner, start, relative)
+    control2 = _read_pair(scanner, start, relative)
+    target = _read_pair(scanner, start, relative)
+    parser.point = target
+    parser.cubic_control = control2
+    parser.quad_control = None
+    return [CubicSeg(start, control1, control2, target)]
+
+
+def _path_smooth_cubic(parser, relative):
+    start = parser.point
+    scanner = parser.scanner
+    control2 = _read_pair(scanner, start, relative)
+    target = _read_pair(scanner, start, relative)
+    if parser.cubic_control is None:
+        control1 = start
+    else:
+        control1 = (2.0 * start[0] - parser.cubic_control[0],
+                    2.0 * start[1] - parser.cubic_control[1])
+    parser.point = target
+    parser.cubic_control = control2
+    parser.quad_control = None
+    return [CubicSeg(start, control1, control2, target)]
+
+
+def _path_quad(parser, relative):
+    start = parser.point
+    scanner = parser.scanner
+    control = _read_pair(scanner, start, relative)
+    target = _read_pair(scanner, start, relative)
+    parser.point = target
+    parser.quad_control = control
+    parser.cubic_control = None
+    return [CubicSeg.from_quad(start, control, target)]
+
+
+def _path_smooth_quad(parser, relative):
+    start = parser.point
+    target = _read_pair(parser.scanner, start, relative)
+    if parser.quad_control is None:
+        control = start
+    else:
+        control = (2.0 * start[0] - parser.quad_control[0],
+                   2.0 * start[1] - parser.quad_control[1])
+    parser.point = target
+    parser.quad_control = control
+    parser.cubic_control = None
+    return [CubicSeg.from_quad(start, control, target)]
+
+
+def _path_arc(parser, relative):
+    start = parser.point
+    scanner = parser.scanner
+    radius_x = scanner.read_number()
+    radius_y = scanner.read_number()
+    rotation = scanner.read_number()
+    large_arc = scanner.read_flag()
+    sweep = scanner.read_flag()
+    target = _read_pair(scanner, start, relative)
+    try:
+        segments = _arc_to_cubics(start, radius_x, radius_y, rotation,
+                                  large_arc, sweep, target)
+    except (ZeroDivisionError, ValueError) as error:
+        _warn("invalid arc parameters (%s); using a straight line" % error)
+        segments = [CubicSeg.from_line(start, target)]
+    parser.point = target
+    parser.cubic_control = None
+    parser.quad_control = None
+    return segments
+
+
+# Z is handled by the dispatch loop itself: it takes no arguments and closes
+# the subpath. Every other command reads argument groups through its handler.
+_PATH_HANDLERS = {
+    "M": _path_moveto,
+    "L": _path_lineto,
+    "H": _path_horizontal,
+    "V": _path_vertical,
+    "C": _path_cubic,
+    "S": _path_smooth_cubic,
+    "Q": _path_quad,
+    "T": _path_smooth_quad,
+    "A": _path_arc,
+}
+
+
 def _parse_svg_path_d(d_str):
     """Parse the d attribute into [(segments, is_closed), ...].
 
     Malformed data never raises: parsing stops at the first problem and the
     geometry collected so far is kept, which matches SVG error processing.
     """
-    scanner = _PathScanner(d_str)
-    subpaths = []
-    segments = []
-    point = (0.0, 0.0)
-    subpath_start = (0.0, 0.0)
-    cubic_control = None
-    quad_control = None
-    command = None
+    return _PathParser(d_str).parse()
 
-    def finish(closed):
-        if segments:
-            subpaths.append((list(segments), closed))
-            del segments[:]
 
-    def read_pair(relative):
-        x = scanner.read_number()
-        y = scanner.read_number()
-        if relative:
-            return (point[0] + x, point[1] + y)
-        return (x, y)
+def _parse_path(attrib, svg_w, svg_h):
+    return _parse_svg_path_d(attrib.get("d", ""))
 
-    try:
-        while not scanner.at_end():
-            position = scanner.pos
-            letter = scanner.peek_command()
 
-            if letter is not None:
-                command = scanner.read_command()
-            elif command is None:
-                _warn("path data does not start with a moveto; the rest is ignored")
-                break
-            elif command in "Zz":
-                _warn("unexpected data after closepath; the rest is ignored")
-                break
-            elif command == "M":
-                command = "L"
-            elif command == "m":
-                command = "l"
+def _corner_radii(rx, ry, w, h):
+    """Resolve rect corner radii: one given implies the other, both clamped."""
+    if rx < 0 and ry < 0:
+        rx = ry = 0.0
+    elif rx < 0:
+        rx = ry
+    elif ry < 0:
+        ry = rx
+    return min(rx, w * 0.5), min(ry, h * 0.5)
 
-            relative = command.islower()
-            upper = command.upper()
 
-            if upper == "Z":
-                if segments and _gap(point, subpath_start) > 1e-6:
-                    segments.append(CubicSeg.from_line(point, subpath_start))
-                finish(True)
-                point = subpath_start
-                cubic_control = None
-                quad_control = None
+def _parse_rect(attrib, svg_w, svg_h):
+    x = _parse_length(attrib.get("x"), 0.0, svg_w)
+    y = _parse_length(attrib.get("y"), 0.0, svg_h)
+    w = _parse_length(attrib.get("width"), 0.0, svg_w)
+    h = _parse_length(attrib.get("height"), 0.0, svg_h)
+    if w <= 0 or h <= 0:
+        return []
+    rx = _parse_length(attrib.get("rx"), -1.0, svg_w)
+    ry = _parse_length(attrib.get("ry"), -1.0, svg_h)
+    rx, ry = _corner_radii(rx, ry, w, h)
 
-            elif upper == "M":
-                target = read_pair(relative)
-                finish(False)
-                point = target
-                subpath_start = target
-                cubic_control = None
-                quad_control = None
-                while scanner.next_is_number():
-                    target = read_pair(relative)
-                    segments.append(CubicSeg.from_line(point, target))
-                    point = target
+    if rx == 0.0 and ry == 0.0:
+        pts = [(x, y), (x + w, y), (x + w, y + h), (x, y + h)]
+        segs = [CubicSeg.from_line(pts[i], pts[(i + 1) % 4]) for i in range(4)]
+        return [(segs, True)]
 
-            elif upper == "L":
-                while scanner.next_is_number():
-                    target = read_pair(relative)
-                    segments.append(CubicSeg.from_line(point, target))
-                    point = target
-                cubic_control = None
-                quad_control = None
+    k = 0.552284749831
+    kx, ky = rx * k, ry * k
+    segs = [
+        CubicSeg.from_line((x + rx, y), (x + w - rx, y)),
+        CubicSeg((x + w - rx, y), (x + w - rx + kx, y), (x + w, y + ry - ky), (x + w, y + ry)),
+        CubicSeg.from_line((x + w, y + ry), (x + w, y + h - ry)),
+        CubicSeg((x + w, y + h - ry), (x + w, y + h - ry + ky), (x + w - rx + kx, y + h), (x + w - rx, y + h)),
+        CubicSeg.from_line((x + w - rx, y + h), (x + rx, y + h)),
+        CubicSeg((x + rx, y + h), (x + rx - kx, y + h), (x, y + h - ry + ky), (x, y + h - ry)),
+        CubicSeg.from_line((x, y + h - ry), (x, y + ry)),
+        CubicSeg((x, y + ry), (x, y + ry - ky), (x + rx - kx, y), (x + rx, y)),
+    ]
+    return [(segs, True)]
 
-            elif upper == "H":
-                while scanner.next_is_number():
-                    x = scanner.read_number()
-                    if relative:
-                        x += point[0]
-                    target = (x, point[1])
-                    segments.append(CubicSeg.from_line(point, target))
-                    point = target
-                cubic_control = None
-                quad_control = None
 
-            elif upper == "V":
-                while scanner.next_is_number():
-                    y = scanner.read_number()
-                    if relative:
-                        y += point[1]
-                    target = (point[0], y)
-                    segments.append(CubicSeg.from_line(point, target))
-                    point = target
-                cubic_control = None
-                quad_control = None
+def _parse_circle(attrib, svg_w, svg_h):
+    cx = _parse_length(attrib.get("cx"), 0.0, svg_w)
+    cy = _parse_length(attrib.get("cy"), 0.0, svg_h)
+    r = _parse_length(attrib.get("r"), 0.0, svg_w)
+    if r <= 0:
+        return []
+    return _ellipse_subpaths(cx, cy, r, r)
 
-            elif upper == "C":
-                while scanner.next_is_number():
-                    control1 = read_pair(relative)
-                    control2 = read_pair(relative)
-                    target = read_pair(relative)
-                    segments.append(CubicSeg(point, control1, control2, target))
-                    point = target
-                    cubic_control = control2
-                    quad_control = None
 
-            elif upper == "S":
-                while scanner.next_is_number():
-                    control2 = read_pair(relative)
-                    target = read_pair(relative)
-                    if cubic_control is None:
-                        control1 = point
-                    else:
-                        control1 = (2.0 * point[0] - cubic_control[0],
-                                    2.0 * point[1] - cubic_control[1])
-                    segments.append(CubicSeg(point, control1, control2, target))
-                    point = target
-                    cubic_control = control2
-                    quad_control = None
+def _parse_ellipse(attrib, svg_w, svg_h):
+    cx = _parse_length(attrib.get("cx"), 0.0, svg_w)
+    cy = _parse_length(attrib.get("cy"), 0.0, svg_h)
+    rx = _parse_length(attrib.get("rx"), 0.0, svg_w)
+    ry = _parse_length(attrib.get("ry"), 0.0, svg_h)
+    if rx <= 0 or ry <= 0:
+        return []
+    return _ellipse_subpaths(cx, cy, rx, ry)
 
-            elif upper == "Q":
-                while scanner.next_is_number():
-                    control = read_pair(relative)
-                    target = read_pair(relative)
-                    segments.append(CubicSeg.from_quad(point, control, target))
-                    point = target
-                    quad_control = control
-                    cubic_control = None
 
-            elif upper == "T":
-                while scanner.next_is_number():
-                    target = read_pair(relative)
-                    if quad_control is None:
-                        control = point
-                    else:
-                        control = (2.0 * point[0] - quad_control[0],
-                                   2.0 * point[1] - quad_control[1])
-                    segments.append(CubicSeg.from_quad(point, control, target))
-                    point = target
-                    quad_control = control
-                    cubic_control = None
+def _parse_line(attrib, svg_w, svg_h):
+    x1 = _parse_length(attrib.get("x1"), 0.0, svg_w)
+    y1 = _parse_length(attrib.get("y1"), 0.0, svg_h)
+    x2 = _parse_length(attrib.get("x2"), 0.0, svg_w)
+    y2 = _parse_length(attrib.get("y2"), 0.0, svg_h)
+    return [([CubicSeg.from_line((x1, y1), (x2, y2))], False)]
 
-            elif upper == "A":
-                while scanner.next_is_number():
-                    radius_x = scanner.read_number()
-                    radius_y = scanner.read_number()
-                    rotation = scanner.read_number()
-                    large_arc = scanner.read_flag()
-                    sweep = scanner.read_flag()
-                    target = read_pair(relative)
-                    try:
-                        segments.extend(_arc_to_cubics(
-                            point, radius_x, radius_y, rotation,
-                            large_arc, sweep, target))
-                    except (ZeroDivisionError, ValueError) as error:
-                        _warn("invalid arc parameters (%s); using a straight line" % error)
-                        segments.append(CubicSeg.from_line(point, target))
-                    point = target
-                    cubic_control = None
-                    quad_control = None
 
-            else:
-                _warn("unsupported path command %r; the rest is ignored" % command)
-                break
+def _parse_poly(attrib, svg_w, svg_h, is_closed):
+    nums = _numbers(attrib.get("points", ""))
+    pts = [(nums[i], nums[i + 1]) for i in range(0, len(nums) - 1, 2)]
+    if len(pts) < 2:
+        return []
+    segs = [CubicSeg.from_line(pts[i], pts[i + 1]) for i in range(len(pts) - 1)]
+    if is_closed and _gap(pts[-1], pts[0]) > 1e-5:
+        segs.append(CubicSeg.from_line(pts[-1], pts[0]))
+    return [(segs, is_closed)]
 
-            if scanner.pos == position:
-                _warn("path data parser made no progress; the rest is ignored")
-                break
 
-    except _PathDataError as error:
-        _warn("invalid path data: %s" % error)
-
-    finish(False)
-    return subpaths
+_PRIMITIVE_PARSERS = {
+    "path": _parse_path,
+    "rect": _parse_rect,
+    "circle": _parse_circle,
+    "ellipse": _parse_ellipse,
+    "line": _parse_line,
+    "polyline": partial(_parse_poly, is_closed=False),
+    "polygon": partial(_parse_poly, is_closed=True),
+}
 
 
 def _shape_element_to_subpaths(tag_name, attrib, svg_w, svg_h):
-    """Convert a primitive (<rect>, <circle>, <ellipse>, <line>, <polyline>, <polygon>) into subpaths."""
-    if tag_name == "path":
-        return _parse_svg_path_d(attrib.get("d", ""))
-
-    elif tag_name == "rect":
-        x = _parse_length(attrib.get("x"), 0.0, svg_w)
-        y = _parse_length(attrib.get("y"), 0.0, svg_h)
-        w = _parse_length(attrib.get("width"), 0.0, svg_w)
-        h = _parse_length(attrib.get("height"), 0.0, svg_h)
-        if w <= 0 or h <= 0:
-            return []
-        rx = _parse_length(attrib.get("rx"), -1.0, svg_w)
-        ry = _parse_length(attrib.get("ry"), -1.0, svg_h)
-        if rx < 0 and ry < 0:
-            rx = ry = 0.0
-        elif rx < 0:
-            rx = ry
-        elif ry < 0:
-            ry = rx
-        rx = min(rx, w * 0.5)
-        ry = min(ry, h * 0.5)
-
-        if rx == 0.0 and ry == 0.0:
-            pts = [(x, y), (x + w, y), (x + w, y + h), (x, y + h)]
-            segs = [CubicSeg.from_line(pts[i], pts[(i + 1) % 4]) for i in range(4)]
-            return [(segs, True)]
-        else:
-            k = 0.552284749831
-            kx, ky = rx * k, ry * k
-            segs = [
-                CubicSeg.from_line((x + rx, y), (x + w - rx, y)),
-                CubicSeg((x + w - rx, y), (x + w - rx + kx, y), (x + w, y + ry - ky), (x + w, y + ry)),
-                CubicSeg.from_line((x + w, y + ry), (x + w, y + h - ry)),
-                CubicSeg((x + w, y + h - ry), (x + w, y + h - ry + ky), (x + w - rx + kx, y + h), (x + w - rx, y + h)),
-                CubicSeg.from_line((x + w - rx, y + h), (x + rx, y + h)),
-                CubicSeg((x + rx, y + h), (x + rx - kx, y + h), (x, y + h - ry + ky), (x, y + h - ry)),
-                CubicSeg.from_line((x, y + h - ry), (x, y + ry)),
-                CubicSeg((x, y + ry), (x, y + ry - ky), (x + rx - kx, y), (x + rx, y)),
-            ]
-            return [(segs, True)]
-
-    elif tag_name == "circle":
-        cx = _parse_length(attrib.get("cx"), 0.0, svg_w)
-        cy = _parse_length(attrib.get("cy"), 0.0, svg_h)
-        r = _parse_length(attrib.get("r"), 0.0, svg_w)
-        if r <= 0:
-            return []
-        return _ellipse_subpaths(cx, cy, r, r)
-
-    elif tag_name == "ellipse":
-        cx = _parse_length(attrib.get("cx"), 0.0, svg_w)
-        cy = _parse_length(attrib.get("cy"), 0.0, svg_h)
-        rx = _parse_length(attrib.get("rx"), 0.0, svg_w)
-        ry = _parse_length(attrib.get("ry"), 0.0, svg_h)
-        if rx <= 0 or ry <= 0:
-            return []
-        return _ellipse_subpaths(cx, cy, rx, ry)
-
-    elif tag_name == "line":
-        x1 = _parse_length(attrib.get("x1"), 0.0, svg_w)
-        y1 = _parse_length(attrib.get("y1"), 0.0, svg_h)
-        x2 = _parse_length(attrib.get("x2"), 0.0, svg_w)
-        y2 = _parse_length(attrib.get("y2"), 0.0, svg_h)
-        return [([CubicSeg.from_line((x1, y1), (x2, y2))], False)]
-
-    elif tag_name in ("polyline", "polygon"):
-        nums = _numbers(attrib.get("points", ""))
-        pts = [(nums[i], nums[i + 1]) for i in range(0, len(nums) - 1, 2)]
-        if len(pts) < 2:
-            return []
-        is_closed = (tag_name == "polygon")
-        segs = [CubicSeg.from_line(pts[i], pts[i + 1]) for i in range(len(pts) - 1)]
-        if is_closed and _gap(pts[-1], pts[0]) > 1e-5:
-            segs.append(CubicSeg.from_line(pts[-1], pts[0]))
-        return [(segs, is_closed)]
-
-    return []
+    """Convert a shape element into [(segments, is_closed), ...]."""
+    parser = _PRIMITIVE_PARSERS.get(tag_name)
+    if parser is None:
+        return []
+    return parser(attrib, svg_w, svg_h)
 
 
 def _ellipse_subpaths(cx, cy, rx, ry):
