@@ -267,9 +267,10 @@ class CubicSeg:
 
     @classmethod
     def from_line(cls, p0, p1):
-        c1 = (p0[0] + (p1[0] - p0[0]) / 3.0, p0[1] + (p1[1] - p0[1]) / 3.0)
-        c2 = (p0[0] + 2.0 * (p1[0] - p0[0]) / 3.0, p0[1] + 2.0 * (p1[1] - p0[1]) / 3.0)
-        return cls(p0, c1, c2, p1)
+        # Zero length handles describe the same straight line as the usual
+        # one third / two thirds handles, but Nuke renders them as a corner
+        # instead of a smooth point, which is what a straight edge should be.
+        return cls(p0, p0, p1, p1)
 
     @classmethod
     def from_quad(cls, p0, q1, p2):
@@ -722,6 +723,11 @@ def _shape_element_to_subpaths(tag_name, attrib, svg_w, svg_h):
 # 2. GEOMETRY FOR HOLES (XOR) AND STROKE OUTLINES
 # ==============================================================================
 
+# Shape blending mode that punches a hole: "minus" (A - B) in the Nuke merge
+# enum. The order shapes are appended in matters just as much as the mode does,
+# because Nuke composites elements from the last one in the list to the first.
+_HOLE_BLEND_MODE = 12.0
+
 def _point_in_poly(pt, poly):
     x, y = pt
     inside = False
@@ -740,6 +746,90 @@ def _point_in_poly(pt, poly):
                         inside = not inside
         p1x, p1y = p2x, p2y
     return inside
+
+
+def _signed_area(points):
+    """Return the signed area of a polygon; the sign encodes the winding."""
+    total = 0.0
+    count = len(points)
+    for index in range(count):
+        x1, y1 = points[index]
+        x2, y2 = points[(index + 1) % count]
+        total += x1 * y2 - x2 * y1
+    return total * 0.5
+
+
+def _classify_contours(polygons, fill_rule):
+    """Return [(is_hole, depth)] for the contours of one compound path.
+
+    The region just inside a contour is painted when the fill rule says so.
+    When it is not painted, the contour punches a hole in whatever contains
+    it. Nesting depth and winding direction are what the fill rule looks at:
+    evenodd counts crossings, nonzero sums winding directions.
+    """
+    directions = [1 if _signed_area(polygon) > 0.0 else -1 for polygon in polygons]
+    classification = []
+    for index, polygon in enumerate(polygons):
+        if len(polygon) < 3:
+            classification.append((False, 0))
+            continue
+        depth = 0
+        winding = directions[index]
+        for other, candidate in enumerate(polygons):
+            if other == index or len(candidate) < 3:
+                continue
+            if _point_in_poly(polygon[0], candidate):
+                depth += 1
+                winding += directions[other]
+        filled = (depth % 2 == 0) if fill_rule == "evenodd" else (winding != 0)
+        classification.append((not filled, depth))
+    return classification
+
+
+def _bounds(points):
+    """Return (min x, min y, max x, max y) for a polygon."""
+    xs = [point[0] for point in points]
+    ys = [point[1] for point in points]
+    return (min(xs), min(ys), max(xs), max(ys))
+
+
+def _holes_overflow(contours, classification):
+    """True when a hole is not contained by the bounds of a painted contour.
+
+    A hole is subtracted with the "minus" blend mode, which goes negative
+    outside the contour it subtracts from, so this case is worth a warning.
+    """
+    painted = [_bounds(contour) for contour, (is_hole, _) in zip(contours, classification)
+               if not is_hole and contour]
+    if not painted:
+        return False
+    for contour, (is_hole, _) in zip(contours, classification):
+        if not is_hole or not contour:
+            continue
+        left, bottom, right, top = _bounds(contour)
+        if not any(left >= x0 and bottom >= y0 and right <= x1 and top <= y1
+                   for x0, y0, x1, y1 in painted):
+            return True
+    return False
+
+
+def _closed_segments(segments):
+    """Return the segments with an explicit closing line, for filling."""
+    if not segments:
+        return []
+    first = segments[0].start
+    last = segments[-1].end
+    if math.hypot(last[0] - first[0], last[1] - first[1]) > 1e-6:
+        return list(segments) + [CubicSeg.from_line(last, first)]
+    return list(segments)
+
+
+def _order_ring(polygons):
+    """Return (outer, inner) for the two loops of a closed stroke outline."""
+    first, second = polygons[0], polygons[1]
+    if abs(_signed_area(first)) >= abs(_signed_area(second)):
+        return first, second
+    return second, first
 
 
 def _sample_subpath_points(segments, is_closed, steps_per_curve=12):
@@ -927,76 +1017,53 @@ def svg_to_nuke_roto(svg_path=None, fit_mode="contain", flip_y=True, expand_stro
 
     counter = [1]
 
-    def create_bezier_shape(segments, is_closed, name, color_rgb, opacity, is_hole=False):
+    def unique_name(prefix):
+        name = "%s_%d" % (prefix, counter[0])
+        counter[0] += 1
+        return name
+
+    def make_shape(points, name, color_rgb, opacity, blend_mode=0.0):
+        """Create a closed shape from [(center, left tangent, right tangent)]."""
         shape = rp.Shape(curves_knob)
         shape.name = name
-
-        num_segs = len(segments)
-        point_count = num_segs if is_closed else num_segs + 1
-
-        for i in range(point_count):
-            scp = rp.ShapeControlPoint()
-            if i < num_segs:
-                curr_seg = segments[i]
-                cx, cy = to_nuke_xy(curr_seg.start[0], curr_seg.start[1])
-                r_hx, r_hy = to_nuke_xy(curr_seg.control1[0], curr_seg.control1[1])
-                right_tan = (r_hx - cx, r_hy - cy)
-            else:
-                last_seg = segments[-1]
-                cx, cy = to_nuke_xy(last_seg.end[0], last_seg.end[1])
-                right_tan = (0.0, 0.0)
-
-            if i > 0:
-                prev_seg = segments[i - 1]
-                l_hx, l_hy = to_nuke_xy(prev_seg.control2[0], prev_seg.control2[1])
-                left_tan = (l_hx - cx, l_hy - cy)
-            elif is_closed:
-                prev_seg = segments[-1]
-                l_hx, l_hy = to_nuke_xy(prev_seg.control2[0], prev_seg.control2[1])
-                left_tan = (l_hx - cx, l_hy - cy)
-            else:
-                left_tan = (0.0, 0.0)
-
-            scp.center.setPosition((cx, cy))
-            scp.leftTangent.setPosition(left_tan)
-            scp.rightTangent.setPosition(right_tan)
-            shape.append(scp)
-
-        attrs = shape.getAttributes()
-        attrs.set("cls", 1.0 if is_closed else 0.0)
-        attrs.set("opc", opacity)
-        if color_rgb:
-            attrs.set("r", color_rgb[0])
-            attrs.set("g", color_rgb[1])
-            attrs.set("b", color_rgb[2])
-        if is_hole:
-            attrs.set("bm", 14.0)
-
+        for center, left, right in points:
+            point = rp.ShapeControlPoint()
+            point.center.setPosition(center)
+            point.leftTangent.setPosition(left)
+            point.rightTangent.setPosition(right)
+            shape.append(point)
+        attributes = shape.getAttributes()
+        attributes.set("opc", opacity)
+        if color_rgb is not None:
+            attributes.set("r", color_rgb[0])
+            attributes.set("g", color_rgb[1])
+            attributes.set("b", color_rgb[2])
+        if blend_mode:
+            attributes.set("bm", blend_mode)
         return shape
 
-    def create_poly_shape(poly_pts, name, color_rgb, opacity, is_hole=False):
-        shape = rp.Shape(curves_knob)
-        shape.name = name
+    def bezier_points(segments):
+        """Build closed control points from a closed list of segments.
 
-        for x, y in poly_pts:
-            scp = rp.ShapeControlPoint()
-            cx, cy = to_nuke_xy(x, y)
-            scp.center.setPosition((cx, cy))
-            scp.leftTangent.setPosition((0.0, 0.0))
-            scp.rightTangent.setPosition((0.0, 0.0))
-            shape.append(scp)
+        The left tangent of a point comes from the second control point of the
+        previous segment, which is why the segment list has to be closed.
+        """
+        points = []
+        for index, segment in enumerate(segments):
+            center = to_nuke_xy(segment.start[0], segment.start[1])
+            right = to_nuke_xy(segment.control1[0], segment.control1[1])
+            previous = segments[index - 1]
+            left = to_nuke_xy(previous.control2[0], previous.control2[1])
+            points.append((
+                center,
+                (left[0] - center[0], left[1] - center[1]),
+                (right[0] - center[0], right[1] - center[1]),
+            ))
+        return points
 
-        attrs = shape.getAttributes()
-        attrs.set("cls", 1.0)
-        attrs.set("opc", opacity)
-        if color_rgb:
-            attrs.set("r", color_rgb[0])
-            attrs.set("g", color_rgb[1])
-            attrs.set("b", color_rgb[2])
-        if is_hole:
-            attrs.set("bm", 14.0)
-
-        return shape
+    def polygon_points(polygon):
+        """Build zero tangent control points from a polygon outline."""
+        return [(to_nuke_xy(x, y), (0.0, 0.0), (0.0, 0.0)) for x, y in polygon]
 
     # Element lookup by id, used to resolve <use href="#...">
     id_map = {el.get("id"): el for el in root.iter() if el.get("id")}
@@ -1026,12 +1093,11 @@ def svg_to_nuke_roto(svg_path=None, fit_mode="contain", flip_y=True, expand_stro
         if tag_name in ("svg", "g", "a"):
             if tag_name == "g":
                 target_layer = rp.Layer(curves_knob)
-                target_layer.name = elem.get("id") or f"Group_{counter[0]}"
-                counter[0] += 1
+                target_layer.name = elem.get("id") or unique_name("Group")
                 try:
-                    grp_op = float(style.get("opacity", 1.0))
-                    if grp_op < 1.0:
-                        target_layer.getAttributes().set("opc", grp_op)
+                    group_opacity = float(style.get("opacity", 1.0))
+                    if group_opacity < 1.0:
+                        target_layer.getAttributes().set("opc", group_opacity)
                 except ValueError:
                     pass
                 parent_layer.append(target_layer)
@@ -1048,18 +1114,21 @@ def svg_to_nuke_roto(svg_path=None, fit_mode="contain", flip_y=True, expand_stro
 
         # Apply the accumulated transform to every segment
         subpaths_data = []
-        for segs, is_closed in raw_subpaths:
-            t_segs = [
+        for segments, is_closed in raw_subpaths:
+            transformed = [
                 CubicSeg(
-                    _mat_apply(cur_mat, s.start),
-                    _mat_apply(cur_mat, s.control1),
-                    _mat_apply(cur_mat, s.control2),
-                    _mat_apply(cur_mat, s.end),
+                    _mat_apply(cur_mat, segment.start),
+                    _mat_apply(cur_mat, segment.control1),
+                    _mat_apply(cur_mat, segment.control2),
+                    _mat_apply(cur_mat, segment.end),
                 )
-                for s in segs
+                for segment in segments
             ]
-            poly = _sample_subpath_points(t_segs, is_closed)
-            subpaths_data.append((t_segs, is_closed, poly))
+            subpaths_data.append({
+                "segments": transformed,
+                "closed": is_closed,
+                "polygon": _sample_subpath_points(transformed, is_closed),
+            })
 
         try:
             base_op = float(style.get("opacity", 1.0))
@@ -1091,45 +1160,46 @@ def svg_to_nuke_roto(svg_path=None, fit_mode="contain", flip_y=True, expand_stro
         stroke_rgb = stroke_rgba[:3] if has_stroke else None
         final_stroke_op = base_op * stroke_op * (stroke_rgba[3] if has_stroke else 0.0)
 
-        base_name = elem.get("id") or f"Path_{counter[0]}"
-        counter[0] += 1
-
-        # Detect holes by nesting parity
-        hole_flags = []
-        for i, (_, is_closed_i, poly_i) in enumerate(subpaths_data):
-            if not is_closed_i or not poly_i:
-                hole_flags.append(False)
-                continue
-            test_pt = poly_i[0]
-            depth = 0
-            for j, (_, is_closed_j, poly_j) in enumerate(subpaths_data):
-                if i != j and is_closed_j and _point_in_poly(test_pt, poly_j):
-                    depth += 1
-            hole_flags.append(depth % 2 == 1)
+        base_name = elem.get("id") or unique_name("Path")
 
         # 1. Fill
-        if has_fill or not (expand_strokes and has_stroke and stroke_w > 0):
-            if any(hole_flags):
-                fill_container = rp.Layer(curves_knob)
-                fill_container.name = f"{base_name}_Fill"
-                parent_layer.append(fill_container)
-            else:
-                fill_container = parent_layer
+        if has_fill and final_fill_op > 0.0:
+            contours = [entry["polygon"] for entry in subpaths_data]
+            fill_rule = (style.get("fill-rule") or "nonzero").strip().lower()
+            classification = _classify_contours(contours, fill_rule)
 
-            for idx, (segments, is_closed, _) in enumerate(subpaths_data):
-                s_name = f"{base_name}_{idx + 1}" if len(subpaths_data) > 1 else base_name
-                shape = create_bezier_shape(
-                    segments,
-                    is_closed,
-                    s_name,
+            if _holes_overflow(contours, classification):
+                _warn("%s: a hole is not fully inside its outline, so the matte "
+                      "may go negative around it" % base_name)
+
+            if any(is_hole for is_hole, _ in classification):
+                container = rp.Layer(curves_knob)
+                container.name = "%s_Fill" % base_name
+                parent_layer.append(container)
+            else:
+                container = parent_layer
+
+            # Nuke composites from the last element in the list to the first,
+            # so the outermost contour has to be appended last for a hole to
+            # subtract from it rather than the other way round.
+            order = sorted(range(len(subpaths_data)),
+                           key=lambda index: -classification[index][1])
+            for index in order:
+                is_hole = classification[index][0]
+                segments = _closed_segments(subpaths_data[index]["segments"])
+                if len(segments) < 2:
+                    continue
+                name = base_name if len(subpaths_data) == 1 else "%s_%d" % (base_name, index + 1)
+                container.append(make_shape(
+                    bezier_points(segments),
+                    name,
                     fill_rgb,
-                    final_fill_op if has_fill else 0.0,
-                    is_hole=hole_flags[idx],
-                )
-                fill_container.append(shape)
+                    final_fill_op,
+                    _HOLE_BLEND_MODE if is_hole else 0.0,
+                ))
 
         # 2. Outline stroke
-        if expand_strokes and has_stroke and stroke_w > 0 and final_stroke_op > 0:
+        if expand_strokes and has_stroke and stroke_w > 0.0 and final_stroke_op > 0.0:
             linecap = style.get("stroke-linecap", "butt")
             linejoin = style.get("stroke-linejoin", "miter")
             try:
@@ -1138,33 +1208,40 @@ def svg_to_nuke_roto(svg_path=None, fit_mode="contain", flip_y=True, expand_stro
                 miter_limit = 4.0
 
             stroke_container = rp.Layer(curves_knob)
-            stroke_container.name = f"{base_name}_Stroke"
+            stroke_container.name = "%s_Stroke" % base_name
             parent_layer.append(stroke_container)
 
-            for idx, (_, is_closed, poly) in enumerate(subpaths_data):
-                if len(poly) < 2:
+            for index, entry in enumerate(subpaths_data):
+                polygon = entry["polygon"]
+                if len(polygon) < 2:
                     continue
                 outlines = _build_stroke_polygons(
-                    poly, stroke_w, is_closed, linecap=linecap, linejoin=linejoin, miter_limit=miter_limit
-                )
-                if len(outlines) == 1:
-                    s_poly = create_poly_shape(
-                        outlines[0], f"{base_name}_Stroke_{idx + 1}", stroke_rgb, final_stroke_op, is_hole=False
-                    )
-                    stroke_container.append(s_poly)
-                elif len(outlines) == 2:
-                    ring_layer = rp.Layer(curves_knob)
-                    ring_layer.name = f"{base_name}_Ring_{idx + 1}"
-                    stroke_container.append(ring_layer)
+                    polygon, stroke_w, entry["closed"],
+                    linecap=linecap, linejoin=linejoin, miter_limit=miter_limit)
+                if not outlines:
+                    continue
 
-                    outer_s = create_poly_shape(
-                        outlines[0], f"{base_name}_Outer_{idx + 1}", stroke_rgb, final_stroke_op, is_hole=False
-                    )
-                    inner_s = create_poly_shape(
-                        outlines[1], f"{base_name}_Inner_{idx + 1}", stroke_rgb, final_stroke_op, is_hole=True
-                    )
-                    ring_layer.append(outer_s)
-                    ring_layer.append(inner_s)
+                if len(outlines) == 1:
+                    stroke_container.append(make_shape(
+                        polygon_points(outlines[0]),
+                        "%s_Stroke_%d" % (base_name, index + 1),
+                        stroke_rgb, final_stroke_op))
+                    continue
+
+                outer, inner = _order_ring(outlines)
+                ring_layer = rp.Layer(curves_knob)
+                ring_layer.name = "%s_Ring_%d" % (base_name, index + 1)
+                stroke_container.append(ring_layer)
+                # The inner loop goes in first so it is composited last and
+                # punches the ring out of the outer loop.
+                ring_layer.append(make_shape(
+                    polygon_points(inner),
+                    "%s_Inner_%d" % (base_name, index + 1),
+                    stroke_rgb, final_stroke_op, _HOLE_BLEND_MODE))
+                ring_layer.append(make_shape(
+                    polygon_points(outer),
+                    "%s_Outer_%d" % (base_name, index + 1),
+                    stroke_rgb, final_stroke_op))
 
     root_style = _get_computed_style(root, {}, css_rules)
     walk_element(root, base_layer, IDENTITY_MATRIX, root_style)

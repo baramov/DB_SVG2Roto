@@ -156,16 +156,28 @@ CASES = {
         "samples": [(30, 30, 1.0), (65, 65, 0.0), (100, 100, 1.0)],
     },
 
+    # A partly overlapping second contour: its first vertex sits inside the
+    # first contour, so it is classified as a hole, but it sticks out far
+    # enough that "minus" would go negative outside. Only a warning is
+    # expected, the samples below avoid the broken region.
+    "hole_overflow": {
+        "format": (300, 300),
+        "shape_count": 2,
+        "warnings": ["a hole is not fully inside its outline"],
+        "samples": [(30, 270, 1.0), (120, 150, 0.0)],
+    },
+
     # C and S. The S control point is the reflection of the previous one.
+    # The straight closing edge has no handles, hence the zero tangents.
     "curve_cubic": {
         "format": (200, 200),
         "shape_count": 1,
         "shapes": [{
             "points": [(10, 190), (150, 150), (100, 10)],
             "tangents": [
-                ((30, -60), (40, 10)),
+                ((0, 0), (40, 10)),
                 ((-50, -50), (50, 50)),
-                ((90, 40), (-30, 60)),
+                ((90, 40), (0, 0)),
             ],
         }],
     },
@@ -177,8 +189,8 @@ CASES = {
         "shapes": [{
             "points": [(10, 10), (190, 10)],
             "tangents": [
-                ((60, 0), (60, 46.67)),
-                ((-60, 46.67), (-60, 0)),
+                ((0, 0), (60, 46.67)),
+                ((-60, 46.67), (0, 0)),
             ],
         }],
     },
@@ -190,9 +202,9 @@ CASES = {
         "shapes": [{
             "points": [(10, 140), (90, 140), (170, 140)],
             "tangents": [
-                ((53.33, 0), (26.67, 26.67)),
+                ((0, 0), (26.67, 26.67)),
                 ((-26.67, 26.67), (26.67, -26.67)),
-                ((-26.67, -26.67), (-53.33, 0)),
+                ((-26.67, -26.67), (0, 0)),
             ],
         }],
     },
@@ -425,6 +437,12 @@ def main(argv):
         check_shapes(shapes, case["shapes"], problems)
     if "samples" in case:
         check_samples(node, case["samples"], problems)
+    if "warnings" in case:
+        recorded = db_svg2roto.get_warnings()
+        for fragment in case["warnings"]:
+            if not any(fragment in message for message in recorded):
+                problems.append("expected a warning containing %r, got %r"
+                                % (fragment, recorded))
 
     if problems:
         print("CASE %s: FAIL" % case_name)
