@@ -1697,9 +1697,9 @@ def _band_segments(outer, holes, obstacles=None):
         return list(outer)
 
     if obstacles is None:
-        # Broken default (points, not polygons); callers always pass
-        # explicit obstacles. Pinned by the unit suite.
-        obstacles = [segment.start for segment in outer]
+        obstacles = [[segment.start for segment in outer]]
+        obstacles += [[segment.start for segment in hole]
+                      for hole, _ in holes if len(hole) >= 2]
 
     placed = []
     for hole, flip in holes:

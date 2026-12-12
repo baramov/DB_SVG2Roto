@@ -223,13 +223,15 @@ class TestGeometrySemantics(unittest.TestCase):
         polygon = m._sample_subpath_points(banded, True)
         self.assertAlmostEqual(m._signed_area(polygon), 10000.0 - 100.0, places=6)
 
-    def test_band_segments_default_obstacles_crashes(self):
-        # CURRENT BEHAVIOUR, latent defect: obstacles=None defaults to a list
-        # of POINTS, not polygons, and _bridge_is_clear raises TypeError.
-        # Production always passes explicit obstacles, so this path is dead.
-        # Pinned here; fixing it is a separate behaviour change.
-        with self.assertRaises(TypeError):
-            m._band_segments(square_segments(SQUARE), [(square_segments(HOLE), True)])
+    def test_band_segments_default_obstacles(self):
+        # The default builds obstacle polygons from the outer and hole
+        # segment starts, matching what callers pass explicitly.
+        holes = [(square_segments(HOLE), True)]
+        default = m._band_segments(square_segments(SQUARE), holes)
+        explicit = m._band_segments(square_segments(SQUARE), holes,
+                                    [SQUARE, HOLE])
+        self.assertEqual(seam.segments_to_json(default),
+                         seam.segments_to_json(explicit))
 
     def test_closed_stroke_makes_a_ring(self):
         outlines = m._build_stroke_polygons(SQUARE, 8.0, True)
