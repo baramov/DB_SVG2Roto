@@ -1,0 +1,440 @@
+"""Fixture checks for DB SVG2Roto. Executed inside Nuke.
+
+    nuke -t -q tests/nuke_checks.py --case=<fixture>
+    nuke -t -q tests/nuke_checks.py --case=<fixture> --dump
+
+Prints a PASS/FAIL report for one fixture and exits with:
+
+    0 - all checks passed
+    1 - one or more checks failed
+    2 - setup problem (no such case, converter raised, etc.)
+
+Every file in tests/svg must have a matching entry in CASES.
+"""
+
+import inspect
+import os
+import sys
+import traceback
+
+import nuke
+import nuke.rotopaint as rp
+
+
+def _tests_dir():
+    try:
+        return os.path.dirname(os.path.abspath(__file__))
+    except NameError:
+        return os.path.dirname(os.path.abspath(sys.argv[0]))
+
+
+TESTS_DIR = _tests_dir()
+ROOT_DIR = os.path.dirname(TESTS_DIR)
+SVG_DIR = os.path.join(TESTS_DIR, "svg")
+MODULE_DIR = os.path.join(ROOT_DIR, "DB_SVG2Roto")
+
+if MODULE_DIR not in sys.path:
+    sys.path.insert(0, MODULE_DIR)
+
+import db_svg2roto
+
+
+POINT_TOLERANCE = 0.05
+ALPHA_TOLERANCE = 0.02
+
+
+# ---------------------------------------------------------------------------
+# Node tree helpers
+# ---------------------------------------------------------------------------
+
+def iter_shapes(layer, out=None):
+    """Collect shapes from a curves layer tree in depth-first order."""
+    if out is None:
+        out = []
+    for index in range(len(layer)):
+        element = layer[index]
+        if type(element).__name__ == "Layer":
+            iter_shapes(element, out)
+        else:
+            out.append(element)
+    return out
+
+
+def shape_points(shape):
+    points = []
+    for index in range(len(shape)):
+        center = shape[index].center.getPosition(0)
+        points.append((center[0], center[1]))
+    return points
+
+
+def shape_tangents(shape):
+    tangents = []
+    for index in range(len(shape)):
+        control_point = shape[index]
+        left = control_point.leftTangent.getPosition(0)
+        right = control_point.rightTangent.getPosition(0)
+        tangents.append(((left[0], left[1]), (right[0], right[1])))
+    return tangents
+
+
+def attribute(shape, name, default=0.0):
+    try:
+        return shape.getAttributes().getValue(0, name)
+    except Exception:
+        return default
+
+
+def ensure_format(width, height):
+    for existing in nuke.formats():
+        if (existing.width() == width and existing.height() == height
+                and abs(existing.pixelAspect() - 1.0) < 1e-4):
+            return existing
+    return nuke.addFormat("%d %d 1.0 svgtest_%dx%d" % (width, height, width, height))
+
+
+def reset_scene(width, height):
+    for node in nuke.allNodes():
+        nuke.delete(node)
+    nuke.root()["format"].setValue(ensure_format(width, height))
+
+
+def convert(svg_path, options):
+    """Call the converter, failing loudly when an option is not supported."""
+    parameters = inspect.signature(db_svg2roto.svg_to_nuke_roto).parameters
+    missing = [name for name in options if name not in parameters]
+    if missing:
+        raise RuntimeError(
+            "converter does not accept option(s): %s" % ", ".join(sorted(missing)))
+    return db_svg2roto.svg_to_nuke_roto(svg_path=svg_path, **options)
+
+
+def find_converted_node():
+    nodes = [n for n in nuke.allNodes() if n.Class() in ("Roto", "RotoPaint")]
+    if not nodes:
+        raise RuntimeError("converter did not create a Roto or RotoPaint node")
+    if len(nodes) > 1:
+        raise RuntimeError("converter created %d roto nodes" % len(nodes))
+    return nodes[0]
+
+
+# ---------------------------------------------------------------------------
+# Fixtures
+#
+# Points are listed in the order they are appended to each shape, in Nuke
+# coordinates (Y up, origin at the bottom left of the SVG viewBox). Samples are
+# integer pixel centres probed through Node.sample().
+# ---------------------------------------------------------------------------
+
+CASES = {
+    "basic_shapes": {
+        "format": (200, 200),
+        "shape_count": 2,
+        "shapes": [
+            {"points": [(20, 180), (180, 180), (180, 140), (20, 140)],
+             "zero_tangents": True},
+            {"points": [(100, 80), (130, 50), (100, 20), (70, 50)]},
+        ],
+        "samples": [(100, 160, 1.0), (100, 40, 1.0), (30, 30, 0.0), (100, 100, 0.0)],
+    },
+
+    "hole_evenodd": {
+        "format": (200, 200),
+        "shape_count": 2,
+        "samples": [(30, 30, 1.0), (100, 100, 0.0)],
+    },
+
+    "hole_nonzero": {
+        "format": (200, 200),
+        "shape_count": 2,
+        "samples": [(30, 30, 1.0), (100, 100, 1.0)],
+    },
+
+    "hole_nested3": {
+        "format": (200, 200),
+        "shape_count": 3,
+        "samples": [(30, 30, 1.0), (65, 65, 0.0), (100, 100, 1.0)],
+    },
+
+    # C and S. The S control point is the reflection of the previous one.
+    "curve_cubic": {
+        "format": (200, 200),
+        "shape_count": 1,
+        "shapes": [{
+            "points": [(10, 190), (150, 150), (100, 10)],
+            "tangents": [
+                ((30, -60), (40, 10)),
+                ((-50, -50), (50, 50)),
+                ((90, 40), (-30, 60)),
+            ],
+        }],
+    },
+
+    # Q: control (100, 120) in SVG space becomes (70, 56.67) in Nuke space.
+    "curve_quad": {
+        "format": (200, 200),
+        "shape_count": 1,
+        "shapes": [{
+            "points": [(10, 10), (190, 10)],
+            "tangents": [
+                ((60, 0), (60, 46.67)),
+                ((-60, 46.67), (-60, 0)),
+            ],
+        }],
+    },
+
+    # Q followed by T: control (130, 100) in SVG space.
+    "curve_smooth_quad": {
+        "format": (200, 200),
+        "shape_count": 1,
+        "shapes": [{
+            "points": [(10, 140), (90, 140), (170, 140)],
+            "tangents": [
+                ((53.33, 0), (26.67, 26.67)),
+                ((-26.67, 26.67), (26.67, -26.67)),
+                ((-26.67, -26.67), (-53.33, 0)),
+            ],
+        }],
+    },
+
+    # A 180 degree arc that requires the radii to be scaled up, plus a full
+    # circle built from two relative arcs.
+    "arcs": {
+        "format": (200, 200),
+        "shape_count": 2,
+        "shapes": [
+            {"points": [(20, 100), (100, 140), (180, 100)]},
+            {"points": [(20, 160), (50, 190), (80, 160), (50, 130)]},
+        ],
+        "samples": [(100, 120, 1.0), (100, 80, 0.0), (50, 180, 1.0), (10, 160, 0.0)],
+    },
+
+    "arcflags_min": {
+        "format": (200, 200),
+        "shape_count": 1,
+        "samples": [(100, 120, 1.0), (100, 80, 0.0)],
+    },
+
+    "malformed_trailing": {
+        "format": (200, 200),
+        "shape_count": 1,
+        "samples": [(100, 150, 1.0), (30, 30, 0.0)],
+    },
+
+    "transform_use_css": {
+        "format": (200, 200),
+        "shape_count": 3,
+        "shapes": [
+            {"points": [(57.32, 122.68), (126.60, 82.68), (106.60, 48.04), (37.32, 88.04)],
+             "zero_tangents": True,
+             "attributes": {"r": 1.0, "g": 0.0, "b": 0.0}},
+            {"attributes": {"r": 0.0, "g": 0.0, "b": 1.0}},
+            {"attributes": {"r": 0.0, "g": 0.0, "b": 1.0}},
+        ],
+        "samples": [(82, 85, 1.0), (10, 10, 0.0)],
+    },
+
+    "wide_viewbox": {
+        "format": (400, 100),
+        "shape_count": 2,
+        "shapes": [
+            {"points": [(0, 100), (400, 100), (400, 80), (0, 80)], "zero_tangents": True},
+            {"points": [(0, 20), (400, 20), (400, 0), (0, 0)], "zero_tangents": True},
+        ],
+        "samples": [(100, 90, 1.0), (100, 10, 1.0), (100, 50, 0.0)],
+    },
+
+    "viewport_mismatch": {
+        "format": (400, 100),
+        "shape_count": 2,
+        "shapes": [
+            {"points": [(0, 100), (400, 100), (400, 80), (0, 80)], "zero_tangents": True},
+            {"points": [(0, 20), (400, 20), (400, 0), (0, 0)], "zero_tangents": True},
+        ],
+        "samples": [(100, 90, 1.0), (100, 10, 1.0), (100, 50, 0.0)],
+    },
+
+    "strokes": {
+        "format": (200, 200),
+        "shape_count": 3,
+        "shapes": [
+            {"max_points": 4},
+            {},
+            {},
+        ],
+        "samples": [
+            (100, 100, 1.0), (100, 110, 0.0), (15, 100, 0.0), (25, 100, 1.0),
+            (100, 160, 1.0), (47, 160, 1.0), (43, 160, 0.0),
+            (75, 50, 1.0), (60, 90, 0.0),
+        ],
+    },
+}
+
+
+# ---------------------------------------------------------------------------
+# Checks
+# ---------------------------------------------------------------------------
+
+def check_shapes(shapes, expectations, problems):
+    for index, expected in enumerate(expectations):
+        if index >= len(shapes):
+            problems.append("shape[%d]: missing (only %d shapes)" % (index, len(shapes)))
+            continue
+        shape = shapes[index]
+        points = shape_points(shape)
+        tangents = shape_tangents(shape)
+
+        if "points" in expected:
+            wanted = expected["points"]
+            if len(points) != len(wanted):
+                problems.append("shape[%d]: expected %d points, got %d"
+                                % (index, len(wanted), len(points)))
+            else:
+                for point_index, (got, want) in enumerate(zip(points, wanted)):
+                    if not _close(got, want, POINT_TOLERANCE):
+                        problems.append(
+                            "shape[%d] point[%d]: expected %s, got %s"
+                            % (index, point_index, _fmt(want), _fmt(got)))
+
+        if "tangents" in expected:
+            wanted = expected["tangents"]
+            if len(tangents) != len(wanted):
+                problems.append("shape[%d]: expected %d tangents, got %d"
+                                % (index, len(wanted), len(tangents)))
+            else:
+                for point_index, (got, want) in enumerate(zip(tangents, wanted)):
+                    if not (_close(got[0], want[0], POINT_TOLERANCE)
+                            and _close(got[1], want[1], POINT_TOLERANCE)):
+                        problems.append(
+                            "shape[%d] tangent[%d]: expected left=%s right=%s, "
+                            "got left=%s right=%s"
+                            % (index, point_index, _fmt(want[0]), _fmt(want[1]),
+                               _fmt(got[0]), _fmt(got[1])))
+
+        if expected.get("zero_tangents"):
+            for point_index, (left, right) in enumerate(tangents):
+                if not (_close(left, (0, 0), POINT_TOLERANCE)
+                        and _close(right, (0, 0), POINT_TOLERANCE)):
+                    problems.append(
+                        "shape[%d] tangent[%d]: expected zero tangents, got left=%s right=%s"
+                        % (index, point_index, _fmt(left), _fmt(right)))
+
+        if "max_points" in expected and len(points) > expected["max_points"]:
+            problems.append("shape[%d]: expected at most %d points, got %d"
+                            % (index, expected["max_points"], len(points)))
+
+        for name, want in expected.get("attributes", {}).items():
+            got = attribute(shape, name)
+            if abs(got - want) > 0.02:
+                problems.append("shape[%d] attribute %s: expected %.3f, got %.3f"
+                                % (index, name, want, got))
+
+
+def _close(got, want, tolerance):
+    return abs(got[0] - want[0]) <= tolerance and abs(got[1] - want[1]) <= tolerance
+
+
+def _fmt(point):
+    return "(%.2f, %.2f)" % (point[0], point[1])
+
+
+def check_samples(node, samples, problems):
+    for x, y, want in samples:
+        try:
+            got = node.sample("a", x + 0.5, y + 0.5)
+        except Exception as error:
+            problems.append("sample(%d, %d): raised %s" % (x, y, error))
+            continue
+        if abs(got - want) > ALPHA_TOLERANCE:
+            problems.append("sample(%d, %d): expected alpha %.2f, got %.3f"
+                            % (x, y, want, got))
+
+
+def dump_tree(node):
+    def walk(layer, depth):
+        for index in range(len(layer)):
+            element = layer[index]
+            pad = "  " * depth
+            if type(element).__name__ == "Layer":
+                print("%s[LAYER] %s" % (pad, element.name))
+                walk(element, depth + 1)
+                continue
+            points = shape_points(element)
+            tangents = shape_tangents(element)
+            print("%s[SHAPE] %s  points=%d open=%s bm=%.2f opc=%.2f rgb=(%.2f, %.2f, %.2f)"
+                  % (pad, element.name, len(points),
+                     element.getFlag(rp.FlagType.eOpenFlag),
+                     attribute(element, "bm"), attribute(element, "opc", 1.0),
+                     attribute(element, "r"), attribute(element, "g"), attribute(element, "b")))
+            for point, tangent in zip(points, tangents):
+                print("%s    %s  ltan=%s rtan=%s"
+                      % (pad, _fmt(point), _fmt(tangent[0]), _fmt(tangent[1])))
+
+    walk(node["curves"].rootLayer, 0)
+
+
+# ---------------------------------------------------------------------------
+# Entry point
+# ---------------------------------------------------------------------------
+
+def main(argv):
+    case_name = None
+    dump = False
+    for argument in argv:
+        if argument.startswith("--case="):
+            case_name = argument[len("--case="):]
+        elif argument == "--dump":
+            dump = True
+
+    if not case_name:
+        print("usage: nuke -t -q tests/nuke_checks.py --case=<fixture> [--dump]")
+        return 2
+    if case_name not in CASES:
+        print("no checks defined for fixture %r" % case_name)
+        return 2
+
+    case = CASES[case_name]
+    svg_path = os.path.join(SVG_DIR, case_name + ".svg")
+    if not os.path.isfile(svg_path):
+        print("fixture file not found: %s" % svg_path)
+        return 2
+
+    width, height = case["format"]
+    reset_scene(width, height)
+
+    try:
+        options = dict(case.get("options", {}))
+        options.setdefault("fit_mode", "none")
+        convert(svg_path, options)
+        node = find_converted_node()
+    except Exception:
+        print("setup failed:")
+        traceback.print_exc()
+        return 2
+
+    if dump:
+        dump_tree(node)
+
+    problems = []
+    shapes = iter_shapes(node["curves"].rootLayer)
+
+    if "shape_count" in case and len(shapes) != case["shape_count"]:
+        problems.append("shape count: expected %d, got %d"
+                        % (case["shape_count"], len(shapes)))
+    if "shapes" in case:
+        check_shapes(shapes, case["shapes"], problems)
+    if "samples" in case:
+        check_samples(node, case["samples"], problems)
+
+    if problems:
+        print("CASE %s: FAIL" % case_name)
+        for problem in problems:
+            print("  - %s" % problem)
+        return 1
+
+    print("CASE %s: PASS" % case_name)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

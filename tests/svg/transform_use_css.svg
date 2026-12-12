@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="200" height="200" viewBox="0 0 200 200">
+  <style>.red { fill: #ff0000; } rect { stroke: #0000ff; stroke-width: 4; }</style>
+  <defs><rect id="r" width="40" height="20"/></defs>
+  <g transform="translate(50,50) rotate(30) scale(2)">
+    <use xlink:href="#r" x="10" y="10" class="red"/>
+  </g>
+</svg>
