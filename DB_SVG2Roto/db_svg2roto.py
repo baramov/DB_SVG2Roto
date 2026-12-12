@@ -1,3 +1,22 @@
+# ==============================================================================
+# DB SVG2ROTO - SVG TO NUKE ROTO CONVERTER
+# ==============================================================================
+#
+# Sections, in file order:
+#
+#   FEATHER CURVES   rewrite of the serialised curves knob; keeps the feather
+#                    curve on the outline and marks open splines
+#   WARNINGS         problems are collected instead of raising
+#   PROGRESS         best effort progress bar, silent outside the GUI
+#   1. PARSER        path data, primitives, transforms, CSS, colours, viewBox
+#   2. GEOMETRY      contour classification, holes, stroke outlines
+#   3. NUKE TREE     descriptors for the tree and the builder that creates it
+#   4. CONVERSION    svg_to_nuke_roto: the orchestration and the walk
+#
+# Only the standard library is used outside nuke.rotopaint.
+# ==============================================================================
+
+
 import os
 import re
 import math
@@ -520,107 +539,6 @@ INHERITED_PROPERTIES = frozenset((
     "stroke-linejoin", "stroke-miterlimit", "stroke-dasharray",
     "stroke-dashoffset", "visibility",
 ))
-
-
-def _bezier_points(segments, to_nuke):
-    """Build closed control points from a closed list of segments.
-
-    The left tangent of a point comes from the second control point of the
-    previous segment, which is why the segment list has to be closed.
-    """
-    points = []
-    for index, segment in enumerate(segments):
-        center = to_nuke(segment.start[0], segment.start[1])
-        right = to_nuke(segment.control1[0], segment.control1[1])
-        previous = segments[index - 1]
-        left = to_nuke(previous.control2[0], previous.control2[1])
-        points.append((
-            center,
-            (left[0] - center[0], left[1] - center[1]),
-            (right[0] - center[0], right[1] - center[1]),
-        ))
-    return points
-
-def _open_bezier_points(segments, to_nuke):
-    """Control points for an open shape: one per segment plus its end."""
-    points = []
-    for index, segment in enumerate(segments):
-        center = to_nuke(segment.start[0], segment.start[1])
-        right = to_nuke(segment.control1[0], segment.control1[1])
-        if index == 0:
-            left = center
-        else:
-            previous = segments[index - 1]
-            left = to_nuke(previous.control2[0], previous.control2[1])
-        points.append((
-            center,
-            (left[0] - center[0], left[1] - center[1]),
-            (right[0] - center[0], right[1] - center[1]),
-        ))
-    last = segments[-1]
-    center = to_nuke(last.end[0], last.end[1])
-    left = to_nuke(last.control2[0], last.control2[1])
-    points.append((
-        center,
-        (left[0] - center[0], left[1] - center[1]),
-        (0.0, 0.0),
-    ))
-    return points
-
-def _polygon_points(polygon, to_nuke):
-    """Build zero tangent control points from a polygon outline."""
-    return [(to_nuke(x, y), (0.0, 0.0), (0.0, 0.0)) for x, y in polygon]
-
-def _shape_descriptor(points, name, color_rgb, opacity, blend_mode=0.0,
-                     open_width=None):
-    return {"kind": "shape", "name": name, "points": points,
-            "color": color_rgb, "opacity": opacity, "blend": blend_mode,
-            "open_width": open_width}
-
-def _layer_descriptor(name, opacity=1.0):
-    return {"kind": "layer", "name": name, "opacity": opacity, "children": []}
-
-# The tree is described first and built afterwards. Nuke's Layer.insert()
-# leaves the curve knob in a state where creating another shape segfaults,
-# so child order has to come from appending in the right order rather than
-# from inserting at the front.
-def _materialize(descriptor, parent_layer, curves_knob, open_shapes):
-    # Nuke composites the last child of a layer first, while the descriptor
-    # children are in paint order from bottom to top, so walk backwards.
-    for child in reversed(descriptor["children"]):
-        if child["kind"] == "layer":
-            layer = rp.Layer(curves_knob)
-            layer.name = child["name"]
-            if child["opacity"] < 1.0:
-                layer.getAttributes().set("opc", child["opacity"])
-            _materialize(child, layer, curves_knob, open_shapes)
-            parent_layer.append(layer)
-            continue
-
-        shape = rp.Shape(curves_knob)
-        shape.name = child["name"]
-        for center, left, right in child["points"]:
-            point = rp.ShapeControlPoint()
-            point.center.setPosition(center)
-            point.leftTangent.setPosition(left)
-            point.rightTangent.setPosition(right)
-            shape.append(point)
-
-        attributes = shape.getAttributes()
-        attributes.set("opc", child["opacity"])
-        # Feather off. A new control point leaves featherCenter at the
-        # origin, which is an absolute position rather than an offset, so
-        # an enabled feather throws its curve into the corner of the frame.
-        attributes.set("fo", 0.0)
-        if child["color"] is not None:
-            attributes.set("r", child["color"][0])
-            attributes.set("g", child["color"][1])
-            attributes.set("b", child["color"][2])
-        if child["blend"]:
-            attributes.set("bm", child["blend"])
-        if child["open_width"] is not None:
-            open_shapes[shape.name] = child["open_width"]
-        parent_layer.append(shape)
 
 
 def _paint_values(style, reference_width, matrix):
@@ -1680,7 +1598,112 @@ def _build_stroke_polygons(pts, width, is_closed, linecap="butt", linejoin="mite
 
 
 # ==============================================================================
-# 3. CONVERSION INTO A NUKE ROTO NODE
+# 3. NUKE CURVE TREE
+# ==============================================================================
+
+def _bezier_points(segments, to_nuke):
+    """Build closed control points from a closed list of segments.
+
+    The left tangent of a point comes from the second control point of the
+    previous segment, which is why the segment list has to be closed.
+    """
+    points = []
+    for index, segment in enumerate(segments):
+        center = to_nuke(segment.start[0], segment.start[1])
+        right = to_nuke(segment.control1[0], segment.control1[1])
+        previous = segments[index - 1]
+        left = to_nuke(previous.control2[0], previous.control2[1])
+        points.append((
+            center,
+            (left[0] - center[0], left[1] - center[1]),
+            (right[0] - center[0], right[1] - center[1]),
+        ))
+    return points
+
+def _open_bezier_points(segments, to_nuke):
+    """Control points for an open shape: one per segment plus its end."""
+    points = []
+    for index, segment in enumerate(segments):
+        center = to_nuke(segment.start[0], segment.start[1])
+        right = to_nuke(segment.control1[0], segment.control1[1])
+        if index == 0:
+            left = center
+        else:
+            previous = segments[index - 1]
+            left = to_nuke(previous.control2[0], previous.control2[1])
+        points.append((
+            center,
+            (left[0] - center[0], left[1] - center[1]),
+            (right[0] - center[0], right[1] - center[1]),
+        ))
+    last = segments[-1]
+    center = to_nuke(last.end[0], last.end[1])
+    left = to_nuke(last.control2[0], last.control2[1])
+    points.append((
+        center,
+        (left[0] - center[0], left[1] - center[1]),
+        (0.0, 0.0),
+    ))
+    return points
+
+def _polygon_points(polygon, to_nuke):
+    """Build zero tangent control points from a polygon outline."""
+    return [(to_nuke(x, y), (0.0, 0.0), (0.0, 0.0)) for x, y in polygon]
+
+def _shape_descriptor(points, name, color_rgb, opacity, blend_mode=0.0,
+                     open_width=None):
+    return {"kind": "shape", "name": name, "points": points,
+            "color": color_rgb, "opacity": opacity, "blend": blend_mode,
+            "open_width": open_width}
+
+def _layer_descriptor(name, opacity=1.0):
+    return {"kind": "layer", "name": name, "opacity": opacity, "children": []}
+
+# The tree is described first and built afterwards. Nuke's Layer.insert()
+# leaves the curve knob in a state where creating another shape segfaults,
+# so child order has to come from appending in the right order rather than
+# from inserting at the front.
+def _materialize(descriptor, parent_layer, curves_knob, open_shapes):
+    # Nuke composites the last child of a layer first, while the descriptor
+    # children are in paint order from bottom to top, so walk backwards.
+    for child in reversed(descriptor["children"]):
+        if child["kind"] == "layer":
+            layer = rp.Layer(curves_knob)
+            layer.name = child["name"]
+            if child["opacity"] < 1.0:
+                layer.getAttributes().set("opc", child["opacity"])
+            _materialize(child, layer, curves_knob, open_shapes)
+            parent_layer.append(layer)
+            continue
+
+        shape = rp.Shape(curves_knob)
+        shape.name = child["name"]
+        for center, left, right in child["points"]:
+            point = rp.ShapeControlPoint()
+            point.center.setPosition(center)
+            point.leftTangent.setPosition(left)
+            point.rightTangent.setPosition(right)
+            shape.append(point)
+
+        attributes = shape.getAttributes()
+        attributes.set("opc", child["opacity"])
+        # Feather off. A new control point leaves featherCenter at the
+        # origin, which is an absolute position rather than an offset, so
+        # an enabled feather throws its curve into the corner of the frame.
+        attributes.set("fo", 0.0)
+        if child["color"] is not None:
+            attributes.set("r", child["color"][0])
+            attributes.set("g", child["color"][1])
+            attributes.set("b", child["color"][2])
+        if child["blend"]:
+            attributes.set("bm", child["blend"])
+        if child["open_width"] is not None:
+            open_shapes[shape.name] = child["open_width"]
+        parent_layer.append(shape)
+
+
+# ==============================================================================
+# 4. CONVERSION INTO A NUKE ROTO NODE
 # ==============================================================================
 
 def svg_to_nuke_roto(svg_path=None, node_class="Roto", fit_mode="none",
