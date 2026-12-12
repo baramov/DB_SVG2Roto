@@ -1764,10 +1764,17 @@
    "warnings": []
   },
   {
-   "error": "ValueError",
+   "error": null,
    "input": "#gg0",
-   "result": null,
-   "warnings": []
+   "result": [
+    0.0,
+    0.0,
+    0.0,
+    1.0
+   ],
+   "warnings": [
+    "unsupported colour '#gg0'; using black"
+   ]
   },
   {
    "error": null,
@@ -1806,6 +1813,45 @@
    ],
    "warnings": [
     "unsupported colour '#12'; using black"
+   ]
+  },
+  {
+   "error": null,
+   "input": "#gggggg",
+   "result": [
+    0.0,
+    0.0,
+    0.0,
+    1.0
+   ],
+   "warnings": [
+    "unsupported colour '#gggggg'; using black"
+   ]
+  },
+  {
+   "error": null,
+   "input": "#12g456",
+   "result": [
+    0.0,
+    0.0,
+    0.0,
+    1.0
+   ],
+   "warnings": [
+    "unsupported colour '#12g456'; using black"
+   ]
+  },
+  {
+   "error": null,
+   "input": "#f0g",
+   "result": [
+    0.0,
+    0.0,
+    0.0,
+    1.0
+   ],
+   "warnings": [
+    "unsupported colour '#f0g'; using black"
    ]
   },
   {

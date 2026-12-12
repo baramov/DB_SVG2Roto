@@ -411,8 +411,8 @@ def _hsl_to_rgb(hue, saturation, lightness):
 def _parse_hex_color(hex_val):
     """(r, g, b, a) from lower-case hex digits without the '#'.
 
-    None for an unsupported digit count. Invalid digits raise ValueError
-    (unguarded).
+    None for an unsupported digit count or invalid digits; the caller falls
+    through to the unsupported-colour warning.
     """
     width = _HEX_WIDTHS.get(len(hex_val))
     if width is None:
@@ -422,7 +422,11 @@ def _parse_hex_color(hex_val):
         digits = hex_val[index:index + width]
         if width == 1:
             digits = digits * 2  # #rgb is shorthand for #rrggbb
-        channels.append(_clamp01(int(digits, 16) / 255.0))
+        try:
+            value = int(digits, 16)
+        except ValueError:
+            return None
+        channels.append(_clamp01(value / 255.0))
     if len(channels) == 3:
         channels.append(1.0)
     return tuple(channels)

@@ -1,9 +1,8 @@
 """Characterisation of colour parsing.
 
 The golden sweep covers all 147 named colours, every hex form, the functional
-notations and the special values. NOTE: '#gg0' currently RAISES ValueError
-(invalid hex digits are not guarded); the golden pins that crash as current
- behaviour. Fixing it is a separate behaviour change, not part of refactoring.
+notations and the special values. Invalid hex digits fall through to the
+unsupported-colour warning and black, like any other unparseable colour.
 """
 
 import builtins
@@ -95,6 +94,13 @@ class TestColorSemantics(unittest.TestCase):
     def test_invalid_function_warns_and_uses_black(self):
         self.assertEqual(m._parse_color("rgb(a, b, c)"), (0.0, 0.0, 0.0, 1.0))
         self.assertTrue(any("invalid colour" in w for w in m.get_warnings()))
+
+    def test_invalid_hex_digits_warn_and_use_black(self):
+        for value in ("#gg0", "#gggggg", "#12g456", "#f0g"):
+            seam.reset_warnings()
+            self.assertEqual(m._parse_color(value), (0.0, 0.0, 0.0, 1.0))
+            self.assertTrue(any("unsupported colour" in w
+                                for w in m.get_warnings()), value)
 
 
 if __name__ == "__main__":

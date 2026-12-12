@@ -180,7 +180,7 @@ def capture_colors():
         None, "", "   ", "none", "NONE", "transparent", "currentColor",
         "url(#gradient)", "url(#pattern)",
         "#f00", "#F00", "#f008", "#ff0000", "#FF0000", "#ff000080",
-        "#gg0", "#12345", "#1234567", "#12",
+        "#gg0", "#12345", "#1234567", "#12", "#gggggg", "#12g456", "#f0g",
         "rgb(255, 0, 0)", "rgb(100%, 0%, 0%)", "rgb(255 0 0)",
         "rgba(255, 0, 0, 0.5)", "rgba(100%, 0%, 0%, 50%)",
         "rgb(300, -20, 0)", "rgb(1, 2)", "rgb(a, b, c)", "rgb()",
