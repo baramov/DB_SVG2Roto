@@ -493,6 +493,19 @@ def _fmt(point):
     return "(%.2f, %.2f)" % (point[0], point[1])
 
 
+def check_feather(shapes, problems):
+    """Feather must be switched off on every shape.
+
+    A new control point leaves featherCenter at the origin, and that value is
+    an absolute position rather than an offset, so an enabled feather throws
+    its curve into the corner of the frame.
+    """
+    for shape in shapes:
+        if abs(shape.getAttributes().getValue(0, "fo")) > 1e-3:
+            problems.append("%s: feather is still enabled" % shape.name)
+            break
+
+
 def check_colors(node, entries, problems):
     for x, y, want in entries:
         got = [node.sample(channel, x + 0.5, y + 0.5) for channel in ("r", "g", "b")]
@@ -622,6 +635,7 @@ def main(argv):
                 problems.append("expected a warning containing %r, got %r"
                                 % (fragment, recorded))
 
+    check_feather(shapes, problems)
     check_menu_commands(problems)
 
     if problems:

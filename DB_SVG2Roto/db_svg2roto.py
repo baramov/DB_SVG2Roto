@@ -1496,8 +1496,10 @@ def svg_to_nuke_roto(svg_path=None, node_class="Roto", fit_mode="none",
 
             attributes = shape.getAttributes()
             attributes.set("opc", child["opacity"])
-            # Feather stays at the Nuke default: the shapes below never set a
-            # feather offset, so the feather curve coincides with the outline.
+            # Feather off. A new control point leaves featherCenter at the
+            # origin, which is an absolute position rather than an offset, so
+            # an enabled feather throws its curve into the corner of the frame.
+            attributes.set("fo", 0.0)
             if child["color"] is not None:
                 attributes.set("r", child["color"][0])
                 attributes.set("g", child["color"][1])
