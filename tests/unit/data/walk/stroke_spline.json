@@ -1,0 +1,66 @@
+{
+ "descriptor": {
+  "children": [
+   {
+    "children": [
+     {
+      "blend": 0.0,
+      "color": [
+       0.0,
+       0.0,
+       0.0
+      ],
+      "kind": "shape",
+      "name": "Path_1_Stroke_1",
+      "opacity": 1.0,
+      "open_width": 8.0,
+      "points": [
+       [
+        [
+         20.0,
+         100.0
+        ],
+        [
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0
+        ]
+       ],
+       [
+        [
+         180.0,
+         100.0
+        ],
+        [
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0
+        ]
+       ]
+      ]
+     }
+    ],
+    "kind": "layer",
+    "name": "Path_1_Stroke",
+    "opacity": 1.0
+   }
+  ],
+  "kind": "layer",
+  "name": "stroke_spline.svg",
+  "opacity": 1.0
+ },
+ "format": [
+  200,
+  200
+ ],
+ "options": {
+  "fit_mode": "none",
+  "stroke_mode": "spline"
+ }
+}

@@ -130,6 +130,15 @@ def identity(x, y):
     return (float(x), float(y))
 
 
+def jsonable(value):
+    """Tuples to lists, recursively, so descriptor trees compare to JSON."""
+    if isinstance(value, dict):
+        return {key: jsonable(item) for key, item in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [jsonable(item) for item in value]
+    return value
+
+
 def flip_y(x, y):
     return (float(x), 200.0 - float(y))
 

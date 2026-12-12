@@ -1,0 +1,58 @@
+{
+ "descriptor": {
+  "children": [
+   {
+    "blend": 0.0,
+    "color": [
+     0.0,
+     1.0,
+     0.0
+    ],
+    "kind": "shape",
+    "name": "Path_1",
+    "opacity": 1.0,
+    "open_width": null,
+    "points": [
+     [
+      [
+       10.0,
+       10.0
+      ],
+      [
+       0.0,
+       0.0
+      ],
+      [
+       60.0,
+       46.66666666666666
+      ]
+     ],
+     [
+      [
+       190.0,
+       10.0
+      ],
+      [
+       -60.0,
+       46.66666666666666
+      ],
+      [
+       0.0,
+       0.0
+      ]
+     ]
+    ]
+   }
+  ],
+  "kind": "layer",
+  "name": "curve_quad.svg",
+  "opacity": 1.0
+ },
+ "format": [
+  200,
+  200
+ ],
+ "options": {
+  "fit_mode": "none"
+ }
+}

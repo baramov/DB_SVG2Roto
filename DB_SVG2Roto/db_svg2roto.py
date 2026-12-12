@@ -514,6 +514,65 @@ def _parse_aspect_alignment(value):
     return (0.5, 0.5)
 
 
+def _viewbox(root):
+    """(x, y, w, h) of the SVG canvas, from viewBox or width/height."""
+    vb_str = root.get("viewBox") or root.get("viewbox")
+    if vb_str:
+        return tuple(_numbers(vb_str)[:4])
+    svg_w = _parse_length(root.get("width"), 1920.0, 1920.0)
+    svg_h = _parse_length(root.get("height"), 1080.0, 1080.0)
+    if root.get("width"):
+        svg_w = _parse_length(root.get("width"), svg_w, svg_w)
+    if root.get("height"):
+        svg_h = _parse_length(root.get("height"), svg_h, svg_h)
+    return (0.0, 0.0, svg_w, svg_h)
+
+
+def _fit_scale(fit_mode, svg_w, svg_h, target_w, target_h, align_x, align_y):
+    """(scale_x, scale_y, offset_x, offset_y) mapping the viewBox to the format.
+
+    preserveAspectRatio only decides where the leftover space goes; whether
+    the result is scaled to fit or to cover is the caller's choice.
+    """
+    if fit_mode == "contain":
+        scale_x = scale_y = min(target_w / svg_w, target_h / svg_h)
+    elif fit_mode == "cover":
+        scale_x = scale_y = max(target_w / svg_w, target_h / svg_h)
+    elif fit_mode == "stretch":
+        return (target_w / svg_w, target_h / svg_h, 0.0, 0.0)
+    else:
+        if fit_mode != "none":
+            _warn("unknown fit mode %r; using 'none'" % fit_mode)
+        return (1.0, 1.0, 0.0, 0.0)
+    offset_x = (target_w - svg_w * scale_x) * align_x
+    offset_y = (target_h - svg_h * scale_y) * align_y
+    return (scale_x, scale_y, offset_x, offset_y)
+
+
+class _Viewport:
+    """Maps SVG coordinates into node-format pixels. Pure data, no nuke."""
+
+    def __init__(self, viewbox, aspect_ratio, target_w, target_h,
+                 fit_mode, flip_y):
+        self.svg_x, self.svg_y, self.svg_w, self.svg_h = viewbox
+        align_x, align_y = _parse_aspect_alignment(aspect_ratio)
+        if flip_y:
+            align_y = 1.0 - align_y
+        (self.scale_x, self.scale_y,
+         self.offset_x, self.offset_y) = _fit_scale(
+            fit_mode, self.svg_w, self.svg_h, target_w, target_h,
+            align_x, align_y)
+        self.flip_y = flip_y
+
+    def to_nuke(self, x, y):
+        nx = float(x) - self.svg_x
+        ny = float(y) - self.svg_y
+        if self.flip_y:
+            ny = self.svg_h - ny
+        return (nx * self.scale_x + self.offset_x,
+                ny * self.scale_y + self.offset_y)
+
+
 # --- 3x3 affine matrices stored as (a, b, c, d, e, f) ---
 # | a  c  e |
 # | b  d  f |
@@ -1840,6 +1899,332 @@ def _materialize(descriptor, parent_layer, curves_knob, open_shapes):
 # 4. CONVERSION INTO A NUKE ROTO NODE
 # ==============================================================================
 
+# Elements the walk skips entirely. Subtrees like defs carry content that
+# only <use> references bring into the document.
+_SKIPPED_TAGS = frozenset((
+    "defs", "style", "title", "desc", "metadata", "clipPath", "mask",
+))
+
+# Style properties whose features cannot be converted, with the one message
+# each. Checked in order, so the warning order stays stable.
+_UNSUPPORTED_STYLE_PROPS = (
+    (("clip-path", "mask"),
+     "clipping and masking are not supported; shapes are not clipped"),
+    (("filter",), "filters are not supported; the effect is omitted"),
+)
+
+
+class _Conversion:
+    """State of one SVG walk: styles, ids, viewport, modes, naming, progress.
+
+    Everything the walk and the emit functions need travels in here instead
+    of being captured by closures, so they stay module-level and testable.
+    """
+
+    def __init__(self, root, viewport, hole_mode, stroke_mode, progress):
+        self.viewport = viewport
+        self.css_rules = _parse_css_styles(root)
+        # Element lookup by id, used to resolve <use href="#...">
+        self.id_map = {el.get("id"): el for el in root.iter() if el.get("id")}
+        self.hole_mode = hole_mode
+        self.stroke_mode = stroke_mode
+        self.progress = progress
+        self._counter = itertools.count(1)
+
+    def unique_name(self, prefix):
+        return "%s_%d" % (prefix, next(self._counter))
+
+
+def _walk_use(conv, elem, parent_desc, cur_mat, style):
+    href = elem.get("href") or elem.get("{http://www.w3.org/1999/xlink}href", "")
+    ref_id = href.lstrip("#")
+    if ref_id not in conv.id_map:
+        return
+    ux = _parse_length(elem.get("x"), 0.0, conv.viewport.svg_w)
+    uy = _parse_length(elem.get("y"), 0.0, conv.viewport.svg_h)
+    use_mat = _mat_mul(cur_mat, (1.0, 0.0, 0.0, 1.0, ux, uy))
+    _walk_element(conv, conv.id_map[ref_id], parent_desc, use_mat, style)
+
+
+def _walk_group(conv, elem, tag_name, parent_desc, cur_mat, style):
+    if tag_name == "g":
+        group_opacity = _to_float(style.get("opacity", 1.0), 1.0)
+        target_desc = _layer_descriptor(
+            elem.get("id") or conv.unique_name("Group"), group_opacity)
+        parent_desc["children"].append(target_desc)
+    else:
+        target_desc = parent_desc
+    for child in elem:
+        _walk_element(conv, child, target_desc, cur_mat, style)
+
+
+def _emit_shape(conv, elem, tag_name, parent_desc, cur_mat, style):
+    """Convert one shape element: bake the transform, emit fill and stroke."""
+    viewport = conv.viewport
+    raw_subpaths = _shape_element_to_subpaths(
+        tag_name, elem.attrib, viewport.svg_w, viewport.svg_h)
+    if not raw_subpaths:
+        return
+
+    # Apply the accumulated transform to every segment
+    subpaths_data = []
+    for segments, is_closed in raw_subpaths:
+        transformed = [
+            CubicSeg(
+                _mat_apply(cur_mat, segment.start),
+                _mat_apply(cur_mat, segment.control1),
+                _mat_apply(cur_mat, segment.control2),
+                _mat_apply(cur_mat, segment.end),
+            )
+            for segment in segments
+        ]
+        subpaths_data.append({
+            "segments": transformed,
+            "closed": is_closed,
+            "polygon": _sample_subpath_points(transformed, is_closed),
+        })
+
+    paint = _paint_values(style, viewport.svg_w, cur_mat)
+    base_name = elem.get("id") or conv.unique_name("Path")
+    conv.progress.step(base_name)
+    children = parent_desc["children"]
+
+    _emit_fill(conv, children, base_name, subpaths_data, style, paint)
+    if conv.stroke_mode != "none":
+        _emit_stroke(conv, children, base_name, subpaths_data, style, paint)
+
+
+def _style_flag(style, name):
+    """A style property as a stripped string, '' when unset."""
+    return (style.get(name) or "").strip()
+
+
+def _warn_unsupported_style(style):
+    for props, message in _UNSUPPORTED_STYLE_PROPS:
+        if any(style.get(prop) for prop in props):
+            _warn(message)
+
+
+def _walk_element(conv, elem, parent_desc, parent_mat, parent_style):
+    tag_name = _local_tag(elem)
+    if tag_name in _SKIPPED_TAGS:
+        return
+
+    unsupported = _UNSUPPORTED_TAGS.get(tag_name)
+    if unsupported:
+        _warn("%s; the element was skipped" % unsupported)
+        return
+
+    style = _get_computed_style(elem, parent_style, conv.css_rules)
+    # display:none hides the whole subtree, visibility only this element,
+    # because a child is allowed to switch it back to visible.
+    if _style_flag(style, "display") == "none":
+        return
+    _warn_unsupported_style(style)
+
+    cur_mat = _mat_mul(parent_mat, _parse_transform(elem.get("transform")))
+
+    if tag_name == "use":
+        _walk_use(conv, elem, parent_desc, cur_mat, style)
+        return
+    if tag_name in ("svg", "g", "a"):
+        _walk_group(conv, elem, tag_name, parent_desc, cur_mat, style)
+        return
+
+    if _style_flag(style, "visibility") in ("hidden", "collapse"):
+        return
+    _emit_shape(conv, elem, tag_name, parent_desc, cur_mat, style)
+
+
+def _enclosing_contour(contours, classification, index, painted, depth):
+    """The painted contour one level above a hole, or None."""
+    for candidate in painted:
+        if (classification[candidate][1] == depth - 1
+                and _point_in_poly(contours[index][0], contours[candidate])):
+            return candidate
+    return None
+
+
+def _holes_by_parent(contours, classification, base_name):
+    """Attach every hole to the painted contour one level above it."""
+    painted = [index for index, (is_hole, _) in enumerate(classification)
+               if not is_hole]
+    holes_by_parent = {}
+    for index, (is_hole, depth) in enumerate(classification):
+        if not is_hole or len(contours[index]) < 3:
+            continue
+        parent = _enclosing_contour(contours, classification, index, painted, depth)
+        if parent is None:
+            _warn("%s: a hole has no enclosing contour and was dropped"
+                  % base_name)
+        else:
+            holes_by_parent.setdefault(parent, []).append(index)
+    return painted, holes_by_parent
+
+
+def _contour_fills(conv, base_name, subpaths_data, contours, classification, paint):
+    """One shape per painted region, with its holes walked into it, so a hole
+    lets whatever is painted below show through."""
+    painted, holes_by_parent = _holes_by_parent(contours, classification, base_name)
+    order = sorted(painted, key=lambda item: classification[item][1])
+    fills = []
+    for position, index in enumerate(order):
+        segments = _closed_segments(subpaths_data[index]["segments"])
+        outer_positive = _signed_area(contours[index]) > 0
+        holes = []
+        for hole in holes_by_parent.get(index, []):
+            hole_segments = _closed_segments(subpaths_data[hole]["segments"])
+            flip = outer_positive == (_signed_area(contours[hole]) > 0)
+            holes.append((hole_segments, flip))
+        segments = _band_segments(segments, holes, contours)
+        if len(segments) < 2:
+            continue
+        name = base_name if len(order) == 1 else "%s_%d" % (base_name, position + 1)
+        fills.append(_shape_descriptor(
+            _bezier_points(segments, conv.viewport.to_nuke), name,
+            paint["fill_rgb"], paint["fill_opacity"]))
+    return fills
+
+
+def _subtract_fills(conv, base_name, subpaths_data, classification, paint):
+    """Each contour is its own shape and a hole subtracts itself from
+    everything already composited, so the contours run from the outermost
+    one inwards."""
+    order = sorted(range(len(subpaths_data)),
+                   key=lambda index: classification[index][1])
+    fills = []
+    for position, index in enumerate(order):
+        is_hole = classification[index][0]
+        segments = _closed_segments(subpaths_data[index]["segments"])
+        if len(segments) < 2:
+            continue
+        name = base_name if len(order) == 1 else "%s_%d" % (base_name, position + 1)
+        fills.append(_shape_descriptor(
+            _bezier_points(segments, conv.viewport.to_nuke), name,
+            paint["fill_rgb"], paint["fill_opacity"],
+            _HOLE_BLEND_MODE if is_hole else 0.0))
+
+    if fills and any(is_hole for is_hole, _ in classification):
+        container = _layer_descriptor("%s_Fill" % base_name)
+        container["children"].extend(fills)
+        return [container]
+    return fills
+
+
+def _emit_fill(conv, children, base_name, subpaths_data, style, paint):
+    """Add the fill of one element, honouring the hole mode."""
+    if paint["fill_rgb"] is None or paint["fill_opacity"] <= 0.0:
+        return
+    contours = [entry["polygon"] for entry in subpaths_data]
+    fill_rule = (style.get("fill-rule") or "nonzero").strip().lower()
+    classification = _classify_contours(contours, fill_rule)
+
+    if _holes_overflow(contours, classification):
+        consequence = ("the shape may fill incorrectly"
+                       if conv.hole_mode == "contour"
+                       else "the matte may go negative around it")
+        _warn("%s: a hole is not fully inside its outline, so %s"
+              % (base_name, consequence))
+
+    if conv.hole_mode == "contour":
+        children.extend(_contour_fills(
+            conv, base_name, subpaths_data, contours, classification, paint))
+    else:
+        children.extend(_subtract_fills(
+            conv, base_name, subpaths_data, classification, paint))
+
+
+def _spline_strokes(conv, base_name, subpaths_data, paint):
+    """The centreline straight from the SVG, drawn as an open spline with a
+    width. The joins and caps are then Nuke's own, so the stroke options
+    from the SVG are ignored."""
+    stroke_shapes = []
+    for index, entry in enumerate(subpaths_data):
+        if not entry["segments"]:
+            continue
+        stroke_shapes.append(_shape_descriptor(
+            _open_bezier_points(entry["segments"], conv.viewport.to_nuke),
+            "%s_Stroke_%d" % (base_name, index + 1),
+            paint["stroke_rgb"],
+            paint["stroke_opacity"],
+            open_width=paint["stroke_width"],
+        ))
+    return stroke_shapes
+
+
+def _outline_strokes(conv, base_name, subpaths_data, style, paint):
+    """Strokes expanded into filled outlines; a closed subpath becomes a ring."""
+    linecap = style.get("stroke-linecap", "butt")
+    linejoin = style.get("stroke-linejoin", "miter")
+    miter_limit = _to_float(style.get("stroke-miterlimit", 4.0), 4.0)
+    stroke_shapes = []
+    for index, entry in enumerate(subpaths_data):
+        polygon = entry["polygon"]
+        if len(polygon) < 2:
+            continue
+        outlines = _build_stroke_polygons(
+            polygon, paint["stroke_width"], entry["closed"],
+            linecap=linecap, linejoin=linejoin, miter_limit=miter_limit)
+        if not outlines:
+            continue
+
+        if len(outlines) == 1:
+            outline = outlines[0]
+        else:
+            outer, inner = _order_ring(outlines)
+            outline = _band_contour(outer, [inner], [outer, inner])
+
+        stroke_shapes.append(_shape_descriptor(
+            _polygon_points(outline, conv.viewport.to_nuke),
+            "%s_Stroke_%d" % (base_name, index + 1),
+            paint["stroke_rgb"],
+            paint["stroke_opacity"],
+        ))
+    return stroke_shapes
+
+
+def _emit_stroke(conv, children, base_name, subpaths_data, style, paint):
+    """Add the stroke of one element, as an outline or as a spline."""
+    if (paint["stroke_rgb"] is None or paint["stroke_width"] <= 0.0
+            or paint["stroke_opacity"] <= 0.0):
+        return
+    dash_array = (style.get("stroke-dasharray") or "none").strip().lower()
+    if dash_array not in ("none", ""):
+        _warn("dashed strokes are not supported; the stroke is drawn solid")
+
+    if conv.stroke_mode == "spline":
+        stroke_shapes = _spline_strokes(conv, base_name, subpaths_data, paint)
+    else:
+        stroke_shapes = _outline_strokes(conv, base_name, subpaths_data, style, paint)
+
+    if stroke_shapes:
+        stroke_desc = _layer_descriptor("%s_Stroke" % base_name)
+        stroke_desc["children"].extend(stroke_shapes)
+        children.append(stroke_desc)
+
+
+def _checked_mode(value, allowed, default, label):
+    """Validate a mode option, warning and falling back when unknown."""
+    if value not in allowed:
+        _warn("unknown %s %r; using %r" % (label, value, default))
+        return default
+    return value
+
+
+def _target_node(svg_path, node_class, reuse_selection):
+    """Reuse the selected Roto, or create a new node labelled with the file."""
+    selected = nuke.selectedNodes()
+    if (reuse_selection and len(selected) == 1
+            and selected[0].Class() in ("Roto", "RotoPaint")):
+        return selected[0]
+    if node_class not in ("Roto", "RotoPaint"):
+        _warn("unknown node class %r; using Roto" % node_class)
+        node_class = "Roto"
+    node = nuke.createNode(node_class)
+    node["label"].setValue("SVG: %s" % os.path.basename(svg_path))
+    return node
+
+
 def svg_to_nuke_roto(svg_path=None, node_class="Roto", fit_mode="none",
                      flip_y=True, reuse_selection=True,
                      hole_mode="subtract", stroke_mode="outline"):
@@ -1867,320 +2252,35 @@ def svg_to_nuke_roto(svg_path=None, node_class="Roto", fit_mode="none",
             return None
 
     _reset_warnings()
-    if hole_mode not in ("subtract", "contour"):
-        _warn("unknown hole mode %r; using 'subtract'" % hole_mode)
-        hole_mode = "subtract"
-    if stroke_mode not in ("outline", "spline", "none"):
-        _warn("unknown stroke mode %r; using 'outline'" % stroke_mode)
-        stroke_mode = "outline"
-    tree = ET.parse(svg_path)
-    root = tree.getroot()
-    css_rules = _parse_css_styles(root)
+    hole_mode = _checked_mode(hole_mode, ("subtract", "contour"),
+                              "subtract", "hole mode")
+    stroke_mode = _checked_mode(stroke_mode, ("outline", "spline", "none"),
+                                "outline", "stroke mode")
+    root = ET.parse(svg_path).getroot()
+    viewbox = _viewbox(root)
 
-    # Determine the viewBox and canvas size
-    vb_str = root.get("viewBox") or root.get("viewbox")
-    if vb_str:
-        vb_nums = _numbers(vb_str)
-        svg_x, svg_y, svg_w, svg_h = vb_nums[:4]
-    else:
-        svg_x, svg_y = 0.0, 0.0
-        svg_w = _parse_length(root.get("width"), 1920.0, 1920.0)
-        svg_h = _parse_length(root.get("height"), 1080.0, 1080.0)
-
-    if root.get("width") and not vb_str:
-        svg_w = _parse_length(root.get("width"), svg_w, svg_w)
-    if root.get("height") and not vb_str:
-        svg_h = _parse_length(root.get("height"), svg_h, svg_h)
-
-    selected = nuke.selectedNodes()
-    node = None
-    if (reuse_selection and len(selected) == 1
-            and selected[0].Class() in ("Roto", "RotoPaint")):
-        node = selected[0]
-
-    if node is None:
-        if node_class not in ("Roto", "RotoPaint"):
-            _warn("unknown node class %r; using Roto" % node_class)
-            node_class = "Roto"
-        node = nuke.createNode(node_class)
-        node["label"].setValue("SVG: %s" % os.path.basename(svg_path))
-
+    node = _target_node(svg_path, node_class, reuse_selection)
     fmt = node.format() if node.format() else nuke.root().format()
-    target_w = float(fmt.width())
-    target_h = float(fmt.height())
-
-    # preserveAspectRatio only decides where the leftover space goes; whether
-    # the result is scaled to fit or to cover is the caller's choice.
-    align_x, align_y = _parse_aspect_alignment(root.get("preserveAspectRatio"))
-    if flip_y:
-        align_y = 1.0 - align_y
-
-    if fit_mode == "contain":
-        scale_x = scale_y = min(target_w / svg_w, target_h / svg_h)
-        offset_x = (target_w - svg_w * scale_x) * align_x
-        offset_y = (target_h - svg_h * scale_y) * align_y
-    elif fit_mode == "cover":
-        scale_x = scale_y = max(target_w / svg_w, target_h / svg_h)
-        offset_x = (target_w - svg_w * scale_x) * align_x
-        offset_y = (target_h - svg_h * scale_y) * align_y
-    elif fit_mode == "stretch":
-        scale_x = target_w / svg_w
-        scale_y = target_h / svg_h
-        offset_x, offset_y = 0.0, 0.0
-    else:
-        if fit_mode != "none":
-            _warn("unknown fit mode %r; using 'none'" % fit_mode)
-        scale_x = scale_y = 1.0
-        offset_x, offset_y = 0.0, 0.0
-
-    def to_nuke_xy(x, y):
-        nx = float(x) - svg_x
-        ny = float(y) - svg_y
-        if flip_y:
-            ny = svg_h - ny
-        return (nx * scale_x + offset_x, ny * scale_y + offset_y)
-
-    curves_knob = node["curves"]
-    root_layer = curves_knob.rootLayer
+    viewport = _Viewport(viewbox, root.get("preserveAspectRatio"),
+                         float(fmt.width()), float(fmt.height()),
+                         fit_mode, flip_y)
 
     progress = _Progress("DB SVG2Roto", _count_shape_elements(root))
-
-    counter = itertools.count(1)
-
-    def unique_name(prefix):
-        return "%s_%d" % (prefix, next(counter))
-
-    # Element lookup by id, used to resolve <use href="#...">
-    id_map = {el.get("id"): el for el in root.iter() if el.get("id")}
-
-    def emit_fill(children, base_name, subpaths_data, style, paint):
-        """Add the fill of one element, honouring the hole mode."""
-        if paint["fill_rgb"] is None or paint["fill_opacity"] <= 0.0:
-            return
-        contours = [entry["polygon"] for entry in subpaths_data]
-        fill_rule = (style.get("fill-rule") or "nonzero").strip().lower()
-        classification = _classify_contours(contours, fill_rule)
-
-        if _holes_overflow(contours, classification):
-            consequence = ("the shape may fill incorrectly"
-                           if hole_mode == "contour"
-                           else "the matte may go negative around it")
-            _warn("%s: a hole is not fully inside its outline, so %s"
-                  % (base_name, consequence))
-
-        if hole_mode == "contour":
-            # One contour per painted region, with its holes walked into
-            # it, so a hole lets whatever is painted below show through.
-            painted = [index for index, (is_hole, _) in enumerate(classification)
-                       if not is_hole]
-            holes_by_parent = {}
-            for index, (is_hole, depth) in enumerate(classification):
-                if not is_hole or len(contours[index]) < 3:
-                    continue
-                parent = None
-                for candidate in painted:
-                    if (classification[candidate][1] == depth - 1
-                            and _point_in_poly(contours[index][0], contours[candidate])):
-                        parent = candidate
-                        break
-                if parent is None:
-                    _warn("%s: a hole has no enclosing contour and was dropped"
-                          % base_name)
-                else:
-                    holes_by_parent.setdefault(parent, []).append(index)
-
-            order = sorted(painted, key=lambda item: classification[item][1])
-            fills = []
-            for position, index in enumerate(order):
-                segments = _closed_segments(subpaths_data[index]["segments"])
-                outer_positive = _signed_area(contours[index]) > 0
-                holes = []
-                for hole in holes_by_parent.get(index, []):
-                    hole_segments = _closed_segments(subpaths_data[hole]["segments"])
-                    flip = outer_positive == (_signed_area(contours[hole]) > 0)
-                    holes.append((hole_segments, flip))
-                segments = _band_segments(segments, holes, contours)
-                if len(segments) < 2:
-                    continue
-                name = base_name if len(order) == 1 else "%s_%d" % (base_name, position + 1)
-                fills.append(_shape_descriptor(
-                    _bezier_points(segments, to_nuke_xy), name, paint["fill_rgb"], paint["fill_opacity"]))
-            children.extend(fills)
-        else:
-            # Each contour is its own shape and a hole subtracts itself
-            # from everything already composited, so the contours run from
-            # the outermost one inwards.
-            order = sorted(range(len(subpaths_data)),
-                           key=lambda index: classification[index][1])
-            fills = []
-            for position, index in enumerate(order):
-                is_hole = classification[index][0]
-                segments = _closed_segments(subpaths_data[index]["segments"])
-                if len(segments) < 2:
-                    continue
-                name = base_name if len(order) == 1 else "%s_%d" % (base_name, position + 1)
-                fills.append(_shape_descriptor(
-                    _bezier_points(segments, to_nuke_xy), name, paint["fill_rgb"], paint["fill_opacity"],
-                    _HOLE_BLEND_MODE if is_hole else 0.0))
-
-            if fills and any(is_hole for is_hole, _ in classification):
-                container = _layer_descriptor("%s_Fill" % base_name)
-                container["children"].extend(fills)
-                children.append(container)
-            else:
-                children.extend(fills)
-
-
-    def emit_stroke(children, base_name, subpaths_data, style, paint):
-        """Add the stroke of one element, as an outline or as a spline."""
-        if (paint["stroke_rgb"] is None or paint["stroke_width"] <= 0.0
-                or paint["stroke_opacity"] <= 0.0):
-            return
-        dash_array = (style.get("stroke-dasharray") or "none").strip().lower()
-        if dash_array not in ("none", ""):
-            _warn("dashed strokes are not supported; the stroke is drawn solid")
-
-        stroke_shapes = []
-        if stroke_mode == "spline":
-            # The centreline straight from the SVG, drawn as an open spline
-            # with a width. The joins and caps are then Nuke's own, so the
-            # stroke options from the SVG are ignored.
-            for index, entry in enumerate(subpaths_data):
-                if not entry["segments"]:
-                    continue
-                stroke_shapes.append(_shape_descriptor(
-                    _open_bezier_points(entry["segments"], to_nuke_xy),
-                    "%s_Stroke_%d" % (base_name, index + 1),
-                    paint["stroke_rgb"],
-                    paint["stroke_opacity"],
-                    open_width=paint["stroke_width"],
-                ))
-        else:
-            linecap = style.get("stroke-linecap", "butt")
-            linejoin = style.get("stroke-linejoin", "miter")
-            miter_limit = _to_float(style.get("stroke-miterlimit", 4.0), 4.0)
-            for index, entry in enumerate(subpaths_data):
-                polygon = entry["polygon"]
-                if len(polygon) < 2:
-                    continue
-                outlines = _build_stroke_polygons(
-                    polygon, paint["stroke_width"], entry["closed"],
-                    linecap=linecap, linejoin=linejoin, miter_limit=miter_limit)
-                if not outlines:
-                    continue
-
-                if len(outlines) == 1:
-                    outline = outlines[0]
-                else:
-                    outer, inner = _order_ring(outlines)
-                    outline = _band_contour(outer, [inner], [outer, inner])
-
-                stroke_shapes.append(_shape_descriptor(
-                    _polygon_points(outline, to_nuke_xy),
-                    "%s_Stroke_%d" % (base_name, index + 1),
-                    paint["stroke_rgb"],
-                    paint["stroke_opacity"],
-                ))
-
-        if stroke_shapes:
-            stroke_desc = _layer_descriptor("%s_Stroke" % base_name)
-            stroke_desc["children"].extend(stroke_shapes)
-            children.append(stroke_desc)
-
-    def walk_element(elem, parent_desc, parent_mat, parent_style):
-        tag_name = _local_tag(elem)
-        if tag_name in ("defs", "style", "title", "desc", "metadata", "clipPath", "mask"):
-            return
-
-        unsupported = _UNSUPPORTED_TAGS.get(tag_name)
-        if unsupported:
-            _warn("%s; the element was skipped" % unsupported)
-            return
-
-        style = _get_computed_style(elem, parent_style, css_rules)
-        # display:none hides the whole subtree, visibility only this element,
-        # because a child is allowed to switch it back to visible.
-        if (style.get("display") or "").strip() == "none":
-            return
-        hidden = (style.get("visibility") or "").strip() in ("hidden", "collapse")
-
-        if style.get("clip-path") or style.get("mask"):
-            _warn("clipping and masking are not supported; shapes are not clipped")
-        if style.get("filter"):
-            _warn("filters are not supported; the effect is omitted")
-
-        local_mat = _parse_transform(elem.get("transform"))
-        cur_mat = _mat_mul(parent_mat, local_mat)
-
-        if tag_name == "use":
-            href = elem.get("href") or elem.get("{http://www.w3.org/1999/xlink}href", "")
-            ref_id = href.lstrip("#")
-            if ref_id in id_map:
-                ux = _parse_length(elem.get("x"), 0.0, svg_w)
-                uy = _parse_length(elem.get("y"), 0.0, svg_h)
-                use_mat = _mat_mul(cur_mat, (1.0, 0.0, 0.0, 1.0, ux, uy))
-                walk_element(id_map[ref_id], parent_desc, use_mat, style)
-            return
-
-        if tag_name in ("svg", "g", "a"):
-            if tag_name == "g":
-                group_opacity = _to_float(style.get("opacity", 1.0), 1.0)
-                target_desc = _layer_descriptor(
-                    elem.get("id") or unique_name("Group"), group_opacity)
-                parent_desc["children"].append(target_desc)
-            else:
-                target_desc = parent_desc
-
-            for child in elem:
-                walk_element(child, target_desc, cur_mat, style)
-            return
-
-        if hidden:
-            return
-
-        raw_subpaths = _shape_element_to_subpaths(tag_name, elem.attrib, svg_w, svg_h)
-        if not raw_subpaths:
-            return
-
-        # Apply the accumulated transform to every segment
-        subpaths_data = []
-        for segments, is_closed in raw_subpaths:
-            transformed = [
-                CubicSeg(
-                    _mat_apply(cur_mat, segment.start),
-                    _mat_apply(cur_mat, segment.control1),
-                    _mat_apply(cur_mat, segment.control2),
-                    _mat_apply(cur_mat, segment.end),
-                )
-                for segment in segments
-            ]
-            subpaths_data.append({
-                "segments": transformed,
-                "closed": is_closed,
-                "polygon": _sample_subpath_points(transformed, is_closed),
-            })
-
-        paint = _paint_values(style, svg_w, cur_mat)
-        base_name = elem.get("id") or unique_name("Path")
-        progress.step(base_name)
-        children = parent_desc["children"]
-
-        emit_fill(children, base_name, subpaths_data, style, paint)
-        if stroke_mode != "none":
-            emit_stroke(children, base_name, subpaths_data, style, paint)
+    conv = _Conversion(root, viewport, hole_mode, stroke_mode, progress)
 
     root_descriptor = _layer_descriptor(os.path.basename(svg_path))
-    root_style = _get_computed_style(root, {}, css_rules)
+    root_style = _get_computed_style(root, {}, conv.css_rules)
     try:
-        walk_element(root, root_descriptor, IDENTITY_MATRIX, root_style)
+        _walk_element(conv, root, root_descriptor, IDENTITY_MATRIX, root_style)
     finally:
         progress.finish()
 
+    curves_knob = node["curves"]
     base_layer = rp.Layer(curves_knob)
     base_layer.name = root_descriptor["name"]
     open_shapes = {}
     _materialize(root_descriptor, base_layer, curves_knob, open_shapes)
-    root_layer.append(base_layer)
+    curves_knob.rootLayer.append(base_layer)
     _normalise_feather_curves(curves_knob, open_shapes)
     curves_knob.changed()
     return node

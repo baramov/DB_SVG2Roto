@@ -524,6 +524,30 @@ def capture_geometry():
     })
 
 
+def capture_viewport():
+    cases = []
+    for fixture in seam.fixture_names():
+        root = seam.fixture_root(fixture)
+        viewbox = m._viewbox(root)
+        entry = {"name": fixture, "viewbox": list(viewbox), "fits": []}
+        for fit_mode in ["none", "contain", "cover", "stretch", "bogus"]:
+            for flip_y in [True, False]:
+                seam.reset_warnings()
+                viewport = m._Viewport(viewbox, root.get("preserveAspectRatio"),
+                                       200.0, 200.0, fit_mode, flip_y)
+                probes = [(0.0, 0.0), (viewbox[2], viewbox[3]),
+                          (viewbox[0], viewbox[1]), (viewbox[2] * 0.5, viewbox[3] * 0.25)]
+                entry["fits"].append({
+                    "fit_mode": fit_mode, "flip_y": flip_y,
+                    "scale": [viewport.scale_x, viewport.scale_y],
+                    "offset": [viewport.offset_x, viewport.offset_y],
+                    "points": [list(viewport.to_nuke(x, y)) for x, y in probes],
+                    "warnings": m.get_warnings(),
+                })
+        cases.append(entry)
+    dump("viewport_golden.json", {"cases": cases})
+
+
 def main():
     capture_curvescript()
     capture_pathdata()
@@ -531,6 +555,7 @@ def main():
     capture_style()
     capture_transform()
     capture_geometry()
+    capture_viewport()
     return 0
 
 
