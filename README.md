@@ -66,9 +66,9 @@ print(db_svg2roto.get_warnings())
 
 - `clipPath`, `mask`, `filter`, gradients, patterns, `text`, embedded images, `foreignObject`, `<symbol>` and `stroke-dasharray` are not converted. The geometry that can be converted is still converted, and a warning names each missing feature.
 - A hole that is not fully inside its contour is not handled properly, and a warning is reported. With `hole_mode="subtract"` the matte goes negative around it, with `"contour"` the contour self-intersects and may fill incorrectly. This only happens with partly overlapping subpaths under `fill-rule="evenodd"`.
-- Strokes are expanded into filled outlines rather than kept as open splines. Nuke does render open splines with a width, but the open state only survives in the serialised curve flags, so it has to be written into the shape after it is built.
+- With `stroke_mode="outline"` (the default) strokes are expanded into filled outlines, and `stroke-linejoin` is approximated: round and bevel joins become flat corners. With `stroke_mode="spline"` the centreline stays an open spline, but joins and caps are Nuke's own and the SVG stroke options are ignored.
 - `transform` matrices are baked into control point positions, which keeps the geometry exact but means the shape has no editable transform left.
-- Shapes are always closed, because Nuke gives no reliable way to make a roto shape open.
+- Fill contours are always closed. Open splines only survive through the serialised curve flags, which the converter writes after building the shape; `stroke_mode="spline"` uses this for strokes.
 
 ---
 
@@ -85,13 +85,13 @@ python3 tests/run_tests.py --nuke=/Applications/Nuke17.0v4/Nuke17.0v4.app/Conten
 
 The driver locates Nuke from `--nuke`, then `NUKE_BIN`, then `nuke` on `PATH`, then the newest installed macOS application bundle. Each fixture checks control point positions, tangents, shape attributes, feather centres, rendered alpha and colour samples taken through `Node.sample()`, expected warnings, and that every command registered in `menu.py` points at a function that exists.
 
-An offline unit suite pins the pure code (path parser, primitives, colours, styles, transforms, geometry, curve-script rewrite) without Nuke, replaying golden snapshots captured from the current behaviour:
+An offline unit suite pins the pure code (path parser, primitives, colours, styles, transforms, geometry, curve-script rewrite, SVG walk) without Nuke, replaying golden snapshots captured from the current behaviour:
 
 ```bash
 python3 -B -m unittest discover -s tests/unit
 ```
 
-The goldens live in `tests/unit/data/`. To re-pin them deliberately, run `tests/unit/capture_curvescript.py` under Nuke (raw curve serialisations) and then `python3 -B tests/unit/capture_golden.py`; review every diff.
+The goldens live in `tests/unit/data/`. To re-pin them deliberately: run `tests/unit/capture_curvescript.py` and `tests/unit/capture_walk.py` under Nuke (raw curve serialisations and the descriptor trees of every fixture), then `python3 -B tests/unit/capture_golden.py` and `python3 -B tests/unit/capture_extra.py` offline. Review every diff.
 
 ---
 
