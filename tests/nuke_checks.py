@@ -507,6 +507,66 @@ def _fmt(point):
     return "(%.2f, %.2f)" % (point[0], point[1])
 
 
+def check_rewrite_curves(problems):
+    """Exercise the serialisation rewrite on a real script.
+
+    This is string surgery over Nuke's own save format, and getting it wrong
+    used to unbalance the braces and crash Nuke on the reload, so the text is
+    checked directly instead of only through the rendered result.
+    """
+    node = nuke.createNode("Roto")
+    try:
+        knob = node["curves"]
+        layer = rp.Layer(knob)
+        layer.name = "L"
+        knob.rootLayer.append(layer)
+        shape = rp.Shape(knob)
+        shape.name = "S"
+        for centre in [(10, 20), (30, 40)]:
+            point = rp.ShapeControlPoint()
+            point.center.setPosition(centre)
+            point.leftTangent.setPosition((0.0, 0.0))
+            point.rightTangent.setPosition((0.0, 0.0))
+            shape.append(point)
+        attributes = shape.getAttributes()
+        attributes.set("opc", 1.0)
+        attributes.set("osw", 10.0)
+        layer.append(shape)
+        knob.changed()
+        script = knob.toScript(False)
+        closed = db_svg2roto._rewrite_curves(script)
+        opened = db_svg2roto._rewrite_curves(script, {"S": 8.0})
+    finally:
+        nuke.delete(node)
+
+    if closed.count("{") != closed.count("}"):
+        problems.append("rewrite: the closed shape left unbalanced braces")
+    if closed.count("{cc") != 1:
+        problems.append("rewrite: the closed shape kept %d curves instead of one"
+                        % closed.count("{cc"))
+    if "idem" not in closed:
+        problems.append("rewrite: the empty feather curve was not replaced")
+    if "{px x41880000" not in closed:
+        problems.append("rewrite: the closed point head is wrong")
+    if "{{{cc" in closed:
+        problems.append("rewrite: the group brace got doubled")
+
+    if opened.count("{") != opened.count("}"):
+        problems.append("rewrite: the open shape left unbalanced braces")
+    if "1049088" not in opened:
+        problems.append("rewrite: the open flag is missing from the group header")
+    if "1056768" not in opened:
+        problems.append("rewrite: the open flag is missing from the curve flags")
+    if "{px 1" not in opened:
+        problems.append("rewrite: the open point head is wrong")
+    if opened.count("{{a osw {{1 1}} osf {{1 0}}}") != 2:
+        problems.append("rewrite: expected a width block on each centre point")
+    if "osbe 0 osee 0" not in opened:
+        problems.append("rewrite: the open spline end types are missing")
+    if "osw 4" not in opened:
+        problems.append("rewrite: the shape width should be half the stroke width")
+
+
 def check_feather(shapes, problems):
     """Feather must be switched off on every shape.
 
@@ -649,6 +709,7 @@ def main(argv):
                 problems.append("expected a warning containing %r, got %r"
                                 % (fragment, recorded))
 
+    check_rewrite_curves(problems)
     check_feather(shapes, problems)
     check_menu_commands(problems)
 
