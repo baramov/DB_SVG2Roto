@@ -1549,11 +1549,8 @@ def _hole_traversal(hole, outer_positive):
 
 def _band_contour(outer, holes, obstacles=None):
     """One polygon ring with the holes walked in reversed winding, so the
-    fill rule leaves them empty.
-
-    The bridge is not retraced: the ring continues at outer[slot+1], which
-    excludes the bridge triangle from the fill (pinned behaviour).
-    """
+    fill rule leaves them empty. The cut returns to the same outer vertex,
+    so the bridge traverses twice and cancels."""
     if not holes:
         return list(outer)
 
@@ -1572,6 +1569,7 @@ def _band_contour(outer, holes, obstacles=None):
             index += 1
             ring.append(hole[0])
             ring.extend(_hole_traversal(hole, outer_positive))
+            ring.append(outer[slot])
 
     return _dedupe(ring, 1e-6)
 

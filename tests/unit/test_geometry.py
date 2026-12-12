@@ -203,17 +203,14 @@ class TestGeometrySemantics(unittest.TestCase):
         segments = square_segments(SQUARE)
         self.assertEqual(m._band_segments(segments, []), segments)
 
-    def test_band_contour_bridge_triangle(self):
-        # CURRENT BEHAVIOUR, potential defect: the polygon band walks from
-        # outer[slot] into the hole and returns to outer[slot+1] instead of
-        # retracing the bridge, so the triangle between the two bridge edges
-        # and the outer edge is excluded from the fill (area 7900, not 9900).
-        # _band_segments does retrace and has no such triangle. Pinned here;
-        # fixing it is a separate behaviour change.
+    def test_band_contour_retraces_bridge(self):
+        # The cut returns to the same outer vertex, so the bridge cancels
+        # and the ring area is exactly outer minus hole.
         ring = m._band_contour(SQUARE, [HOLE])
-        self.assertAlmostEqual(m._signed_area(ring), 7900.0, places=6)
-        self.assertFalse(m._point_in_poly((50.0, 10.0), ring))  # in the triangle
+        self.assertAlmostEqual(m._signed_area(ring), 10000.0 - 100.0, places=6)
+        self.assertTrue(m._point_in_poly((50.0, 10.0), ring))
         self.assertTrue(m._point_in_poly((50.0, 60.0), ring))
+        self.assertFalse(m._point_in_poly((50.0, 45.0), ring))
 
     def test_band_segments_area_invariant(self):
         # The segment band splits the outer edge and retraces the cut, so the
