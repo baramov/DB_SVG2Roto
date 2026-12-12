@@ -1131,25 +1131,6 @@ def _rotate_segments(segments, index):
     return list(segments[index:]) + list(segments[:index])
 
 
-def _rotate_points(points, index):
-    """Rotate a closed polygon so it starts at the given point."""
-    if not points:
-        return []
-    index = index % len(points)
-    return list(points[index:]) + list(points[:index])
-
-
-def _nearest_index(points, target):
-    """Index of the point closest to target, plus the squared distance."""
-    best = 0
-    best_distance = None
-    for index, point in enumerate(points):
-        distance = (point[0] - target[0]) ** 2 + (point[1] - target[1]) ** 2
-        if best_distance is None or distance < best_distance:
-            best, best_distance = index, distance
-    return best, best_distance
-
-
 def _segments_cross(a1, a2, b1, b2):
     """True when the two segments properly cross, touching excluded."""
     def side(origin, first, second):
