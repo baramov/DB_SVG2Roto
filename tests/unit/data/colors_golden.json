@@ -1,0 +1,2042 @@
+{
+ "cases": [
+  {
+   "error": null,
+   "input": "aliceblue",
+   "result": [
+    0.9411764705882353,
+    0.9725490196078431,
+    1.0,
+    1.0
+   ],
+   "warnings": []
+  },
+  {
+   "error": null,
+   "input": "antiquewhite",
+   "result": [
+    0.9803921568627451,
+    0.9215686274509803,
+    0.8431372549019608,
+    1.0
+   ],
+   "warnings": []
+  },
+  {
+   "error": null,
+   "input": "aqua",
+   "result": [
+    0.0,
+    1.0,
+    1.0,
+    1.0
+   ],
+   "warnings": []
+  },
+  {
+   "error": null,
+   "input": "aquamarine",
+   "result": [
+    0.4980392156862745,
+    1.0,
+    0.8313725490196079,
+    1.0
+   ],
+   "warnings": []
+  },
+  {
+   "error": null,
+   "input": "azure",
+   "result": [
+    0.9411764705882353,
+    1.0,
+    1.0,
+    1.0
+   ],
+   "warnings": []
+  },
+  {
+   "error": null,
+   "input": "beige",
+   "result": [
+    0.9607843137254902,
+    0.9607843137254902,
+    0.8627450980392157,
+    1.0
+   ],
+   "warnings": []
+  },
+  {
+   "error": null,
+   "input": "bisque",
+   "result": [
+    1.0,
+    0.8941176470588236,
+    0.7686274509803922,
+    1.0
+   ],
+   "warnings": []
+  },
+  {
+   "error": null,
+   "input": "black",
+   "result": [
+    0.0,
+    0.0,
+    0.0,
+    1.0
+   ],
+   "warnings": []
+  },
+  {
+   "error": null,
+   "input": "blanchedalmond",
+   "result": [
+    1.0,
+    0.9215686274509803,
+    0.803921568627451,
+    1.0
+   ],
+   "warnings": []
+  },
+  {
+   "error": null,
+   "input": "blue",
+   "result": [
+    0.0,
+    0.0,
+    1.0,
+    1.0
+   ],
+   "warnings": []
+  },
+  {
+   "error": null,
+   "input": "blueviolet",
+   "result": [
+    0.5411764705882353,
+    0.16862745098039217,
+    0.8862745098039215,
+    1.0
+   ],
+   "warnings": []
+  },
+  {
+   "error": null,
+   "input": "brown",
+   "result": [
+    0.6470588235294118,
+    0.16470588235294117,
+    0.16470588235294117,
+    1.0
+   ],
+   "warnings": []
+  },
+  {
+   "error": null,
+   "input": "burlywood",
+   "result": [
+    0.8705882352941177,
+    0.7215686274509804,
+    0.5294117647058824,
+    1.0
+   ],
+   "warnings": []
+  },
+  {
+   "error": null,
+   "input": "cadetblue",
+   "result": [
+    0.37254901960784315,
+    0.6196078431372549,
+    0.6274509803921569,
+    1.0
+   ],
+   "warnings": []
+  },
+  {
+   "error": null,
+   "input": "chartreuse",
+   "result": [
+    0.4980392156862745,
+    1.0,
+    0.0,
+    1.0
+   ],
+   "warnings": []
+  },
+  {
+   "error": null,
+   "input": "chocolate",
+   "result": [
+    0.8235294117647058,
+    0.4117647058823529,
+    0.11764705882352941,
+    1.0
+   ],
+   "warnings": []
+  },
+  {
+   "error": null,
+   "input": "coral",
+   "result": [
+    1.0,
+    0.4980392156862745,
+    0.3137254901960784,
+    1.0
+   ],
+   "warnings": []
+  },
+  {
+   "error": null,
+   "input": "cornflowerblue",
+   "result": [
+    0.39215686274509803,
+    0.5843137254901961,
+    0.9294117647058824,
+    1.0
+   ],
+   "warnings": []
+  },
+  {
+   "error": null,
+   "input": "cornsilk",
+   "result": [
+    1.0,
+    0.9725490196078431,
+    0.8627450980392157,
+    1.0
+   ],
+   "warnings": []
+  },
+  {
+   "error": null,
+   "input": "crimson",
+   "result": [
+    0.8627450980392157,
+    0.0784313725490196,
+    0.23529411764705882,
+    1.0
+   ],
+   "warnings": []
+  },
+  {
+   "error": null,
+   "input": "cyan",
+   "result": [
+    0.0,
+    1.0,
+    1.0,
+    1.0
+   ],
+   "warnings": []
+  },
+  {
+   "error": null,
+   "input": "darkblue",
+   "result": [
+    0.0,
+    0.0,
+    0.5450980392156862,
+    1.0
+   ],
+   "warnings": []
+  },
+  {
+   "error": null,
+   "input": "darkcyan",
+   "result": [
+    0.0,
+    0.5450980392156862,
+    0.5450980392156862,
+    1.0
+   ],
+   "warnings": []
+  },
+  {
+   "error": null,
+   "input": "darkgoldenrod",
+   "result": [
+    0.7215686274509804,
+    0.5254901960784314,
+    0.043137254901960784,
+    1.0
+   ],
+   "warnings": []
+  },
+  {
+   "error": null,
+   "input": "darkgray",
+   "result": [
+    0.6627450980392157,
+    0.6627450980392157,
+    0.6627450980392157,
+    1.0
+   ],
+   "warnings": []
+  },
+  {
+   "error": null,
+   "input": "darkgreen",
+   "result": [
+    0.0,
+    0.39215686274509803,
+    0.0,
+    1.0
+   ],
+   "warnings": []
+  },
+  {
+   "error": null,
+   "input": "darkgrey",
+   "result": [
+    0.6627450980392157,
+    0.6627450980392157,
+    0.6627450980392157,
+    1.0
+   ],
+   "warnings": []
+  },
+  {
+   "error": null,
+   "input": "darkkhaki",
+   "result": [
+    0.7411764705882353,
+    0.7176470588235294,
+    0.4196078431372549,
+    1.0
+   ],
+   "warnings": []
+  },
+  {
+   "error": null,
+   "input": "darkmagenta",
+   "result": [
+    0.5450980392156862,
+    0.0,
+    0.5450980392156862,
+    1.0
+   ],
+   "warnings": []
+  },
+  {
+   "error": null,
+   "input": "darkolivegreen",
+   "result": [
+    0.3333333333333333,
+    0.4196078431372549,
+    0.1843137254901961,
+    1.0
+   ],
+   "warnings": []
+  },
+  {
+   "error": null,
+   "input": "darkorange",
+   "result": [
+    1.0,
+    0.5490196078431373,
+    0.0,
+    1.0
+   ],
+   "warnings": []
+  },
+  {
+   "error": null,
+   "input": "darkorchid",
+   "result": [
+    0.6,
+    0.19607843137254902,
+    0.8,
+    1.0
+   ],
+   "warnings": []
+  },
+  {
+   "error": null,
+   "input": "darkred",
+   "result": [
+    0.5450980392156862,
+    0.0,
+    0.0,
+    1.0
+   ],
+   "warnings": []
+  },
+  {
+   "error": null,
+   "input": "darksalmon",
+   "result": [
+    0.9137254901960784,
+    0.5882352941176471,
+    0.47843137254901963,
+    1.0
+   ],
+   "warnings": []
+  },
+  {
+   "error": null,
+   "input": "darkseagreen",
+   "result": [
+    0.5607843137254902,
+    0.7372549019607844,
+    0.5607843137254902,
+    1.0
+   ],
+   "warnings": []
+  },
+  {
+   "error": null,
+   "input": "darkslateblue",
+   "result": [
+    0.2823529411764706,
+    0.23921568627450981,
+    0.5450980392156862,
+    1.0
+   ],
+   "warnings": []
+  },
+  {
+   "error": null,
+   "input": "darkslategray",
+   "result": [
+    0.1843137254901961,
+    0.30980392156862746,
+    0.30980392156862746,
+    1.0
+   ],
+   "warnings": []
+  },
+  {
+   "error": null,
+   "input": "darkslategrey",
+   "result": [
+    0.1843137254901961,
+    0.30980392156862746,
+    0.30980392156862746,
+    1.0
+   ],
+   "warnings": []
+  },
+  {
+   "error": null,
+   "input": "darkturquoise",
+   "result": [
+    0.0,
+    0.807843137254902,
+    0.8196078431372549,
+    1.0
+   ],
+   "warnings": []
+  },
+  {
+   "error": null,
+   "input": "darkviolet",
+   "result": [
+    0.5803921568627451,
+    0.0,
+    0.8274509803921568,
+    1.0
+   ],
+   "warnings": []
+  },
+  {
+   "error": null,
+   "input": "deeppink",
+   "result": [
+    1.0,
+    0.0784313725490196,
+    0.5764705882352941,
+    1.0
+   ],
+   "warnings": []
+  },
+  {
+   "error": null,
+   "input": "deepskyblue",
+   "result": [
+    0.0,
+    0.7490196078431373,
+    1.0,
+    1.0
+   ],
+   "warnings": []
+  },
+  {
+   "error": null,
+   "input": "dimgray",
+   "result": [
+    0.4117647058823529,
+    0.4117647058823529,
+    0.4117647058823529,
+    1.0
+   ],
+   "warnings": []
+  },
+  {
+   "error": null,
+   "input": "dimgrey",
+   "result": [
+    0.4117647058823529,
+    0.4117647058823529,
+    0.4117647058823529,
+    1.0
+   ],
+   "warnings": []
+  },
+  {
+   "error": null,
+   "input": "dodgerblue",
+   "result": [
+    0.11764705882352941,
+    0.5647058823529412,
+    1.0,
+    1.0
+   ],
+   "warnings": []
+  },
+  {
+   "error": null,
+   "input": "firebrick",
+   "result": [
+    0.6980392156862745,
+    0.13333333333333333,
+    0.13333333333333333,
+    1.0
+   ],
+   "warnings": []
+  },
+  {
+   "error": null,
+   "input": "floralwhite",
+   "result": [
+    1.0,
+    0.9803921568627451,
+    0.9411764705882353,
+    1.0
+   ],
+   "warnings": []
+  },
+  {
+   "error": null,
+   "input": "forestgreen",
+   "result": [
+    0.13333333333333333,
+    0.5450980392156862,
+    0.13333333333333333,
+    1.0
+   ],
+   "warnings": []
+  },
+  {
+   "error": null,
+   "input": "fuchsia",
+   "result": [
+    1.0,
+    0.0,
+    1.0,
+    1.0
+   ],
+   "warnings": []
+  },
+  {
+   "error": null,
+   "input": "gainsboro",
+   "result": [
+    0.8627450980392157,
+    0.8627450980392157,
+    0.8627450980392157,
+    1.0
+   ],
+   "warnings": []
+  },
+  {
+   "error": null,
+   "input": "ghostwhite",
+   "result": [
+    0.9725490196078431,
+    0.9725490196078431,
+    1.0,
+    1.0
+   ],
+   "warnings": []
+  },
+  {
+   "error": null,
+   "input": "gold",
+   "result": [
+    1.0,
+    0.8431372549019608,
+    0.0,
+    1.0
+   ],
+   "warnings": []
+  },
+  {
+   "error": null,
+   "input": "goldenrod",
+   "result": [
+    0.8549019607843137,
+    0.6470588235294118,
+    0.12549019607843137,
+    1.0
+   ],
+   "warnings": []
+  },
+  {
+   "error": null,
+   "input": "gray",
+   "result": [
+    0.5019607843137255,
+    0.5019607843137255,
+    0.5019607843137255,
+    1.0
+   ],
+   "warnings": []
+  },
+  {
+   "error": null,
+   "input": "green",
+   "result": [
+    0.0,
+    0.5019607843137255,
+    0.0,
+    1.0
+   ],
+   "warnings": []
+  },
+  {
+   "error": null,
+   "input": "greenyellow",
+   "result": [
+    0.6784313725490196,
+    1.0,
+    0.1843137254901961,
+    1.0
+   ],
+   "warnings": []
+  },
+  {
+   "error": null,
+   "input": "grey",
+   "result": [
+    0.5019607843137255,
+    0.5019607843137255,
+    0.5019607843137255,
+    1.0
+   ],
+   "warnings": []
+  },
+  {
+   "error": null,
+   "input": "honeydew",
+   "result": [
+    0.9411764705882353,
+    1.0,
+    0.9411764705882353,
+    1.0
+   ],
+   "warnings": []
+  },
+  {
+   "error": null,
+   "input": "hotpink",
+   "result": [
+    1.0,
+    0.4117647058823529,
+    0.7058823529411765,
+    1.0
+   ],
+   "warnings": []
+  },
+  {
+   "error": null,
+   "input": "indianred",
+   "result": [
+    0.803921568627451,
+    0.3607843137254902,
+    0.3607843137254902,
+    1.0
+   ],
+   "warnings": []
+  },
+  {
+   "error": null,
+   "input": "indigo",
+   "result": [
+    0.29411764705882354,
+    0.0,
+    0.5098039215686274,
+    1.0
+   ],
+   "warnings": []
+  },
+  {
+   "error": null,
+   "input": "ivory",
+   "result": [
+    1.0,
+    1.0,
+    0.9411764705882353,
+    1.0
+   ],
+   "warnings": []
+  },
+  {
+   "error": null,
+   "input": "khaki",
+   "result": [
+    0.9411764705882353,
+    0.9019607843137255,
+    0.5490196078431373,
+    1.0
+   ],
+   "warnings": []
+  },
+  {
+   "error": null,
+   "input": "lavender",
+   "result": [
+    0.9019607843137255,
+    0.9019607843137255,
+    0.9803921568627451,
+    1.0
+   ],
+   "warnings": []
+  },
+  {
+   "error": null,
+   "input": "lavenderblush",
+   "result": [
+    1.0,
+    0.9411764705882353,
+    0.9607843137254902,
+    1.0
+   ],
+   "warnings": []
+  },
+  {
+   "error": null,
+   "input": "lawngreen",
+   "result": [
+    0.48627450980392156,
+    0.9882352941176471,
+    0.0,
+    1.0
+   ],
+   "warnings": []
+  },
+  {
+   "error": null,
+   "input": "lemonchiffon",
+   "result": [
+    1.0,
+    0.9803921568627451,
+    0.803921568627451,
+    1.0
+   ],
+   "warnings": []
+  },
+  {
+   "error": null,
+   "input": "lightblue",
+   "result": [
+    0.6784313725490196,
+    0.8470588235294118,
+    0.9019607843137255,
+    1.0
+   ],
+   "warnings": []
+  },
+  {
+   "error": null,
+   "input": "lightcoral",
+   "result": [
+    0.9411764705882353,
+    0.5019607843137255,
+    0.5019607843137255,
+    1.0
+   ],
+   "warnings": []
+  },
+  {
+   "error": null,
+   "input": "lightcyan",
+   "result": [
+    0.8784313725490196,
+    1.0,
+    1.0,
+    1.0
+   ],
+   "warnings": []
+  },
+  {
+   "error": null,
+   "input": "lightgoldenrodyellow",
+   "result": [
+    0.9803921568627451,
+    0.9803921568627451,
+    0.8235294117647058,
+    1.0
+   ],
+   "warnings": []
+  },
+  {
+   "error": null,
+   "input": "lightgray",
+   "result": [
+    0.8274509803921568,
+    0.8274509803921568,
+    0.8274509803921568,
+    1.0
+   ],
+   "warnings": []
+  },
+  {
+   "error": null,
+   "input": "lightgreen",
+   "result": [
+    0.5647058823529412,
+    0.9333333333333333,
+    0.5647058823529412,
+    1.0
+   ],
+   "warnings": []
+  },
+  {
+   "error": null,
+   "input": "lightgrey",
+   "result": [
+    0.8274509803921568,
+    0.8274509803921568,
+    0.8274509803921568,
+    1.0
+   ],
+   "warnings": []
+  },
+  {
+   "error": null,
+   "input": "lightpink",
+   "result": [
+    1.0,
+    0.7137254901960784,
+    0.7568627450980392,
+    1.0
+   ],
+   "warnings": []
+  },
+  {
+   "error": null,
+   "input": "lightsalmon",
+   "result": [
+    1.0,
+    0.6274509803921569,
+    0.47843137254901963,
+    1.0
+   ],
+   "warnings": []
+  },
+  {
+   "error": null,
+   "input": "lightseagreen",
+   "result": [
+    0.12549019607843137,
+    0.6980392156862745,
+    0.6666666666666666,
+    1.0
+   ],
+   "warnings": []
+  },
+  {
+   "error": null,
+   "input": "lightskyblue",
+   "result": [
+    0.5294117647058824,
+    0.807843137254902,
+    0.9803921568627451,
+    1.0
+   ],
+   "warnings": []
+  },
+  {
+   "error": null,
+   "input": "lightslategray",
+   "result": [
+    0.4666666666666667,
+    0.5333333333333333,
+    0.6,
+    1.0
+   ],
+   "warnings": []
+  },
+  {
+   "error": null,
+   "input": "lightslategrey",
+   "result": [
+    0.4666666666666667,
+    0.5333333333333333,
+    0.6,
+    1.0
+   ],
+   "warnings": []
+  },
+  {
+   "error": null,
+   "input": "lightsteelblue",
+   "result": [
+    0.6901960784313725,
+    0.7686274509803922,
+    0.8705882352941177,
+    1.0
+   ],
+   "warnings": []
+  },
+  {
+   "error": null,
+   "input": "lightyellow",
+   "result": [
+    1.0,
+    1.0,
+    0.8784313725490196,
+    1.0
+   ],
+   "warnings": []
+  },
+  {
+   "error": null,
+   "input": "lime",
+   "result": [
+    0.0,
+    1.0,
+    0.0,
+    1.0
+   ],
+   "warnings": []
+  },
+  {
+   "error": null,
+   "input": "limegreen",
+   "result": [
+    0.19607843137254902,
+    0.803921568627451,
+    0.19607843137254902,
+    1.0
+   ],
+   "warnings": []
+  },
+  {
+   "error": null,
+   "input": "linen",
+   "result": [
+    0.9803921568627451,
+    0.9411764705882353,
+    0.9019607843137255,
+    1.0
+   ],
+   "warnings": []
+  },
+  {
+   "error": null,
+   "input": "magenta",
+   "result": [
+    1.0,
+    0.0,
+    1.0,
+    1.0
+   ],
+   "warnings": []
+  },
+  {
+   "error": null,
+   "input": "maroon",
+   "result": [
+    0.5019607843137255,
+    0.0,
+    0.0,
+    1.0
+   ],
+   "warnings": []
+  },
+  {
+   "error": null,
+   "input": "mediumaquamarine",
+   "result": [
+    0.4,
+    0.803921568627451,
+    0.6666666666666666,
+    1.0
+   ],
+   "warnings": []
+  },
+  {
+   "error": null,
+   "input": "mediumblue",
+   "result": [
+    0.0,
+    0.0,
+    0.803921568627451,
+    1.0
+   ],
+   "warnings": []
+  },
+  {
+   "error": null,
+   "input": "mediumorchid",
+   "result": [
+    0.7294117647058823,
+    0.3333333333333333,
+    0.8274509803921568,
+    1.0
+   ],
+   "warnings": []
+  },
+  {
+   "error": null,
+   "input": "mediumpurple",
+   "result": [
+    0.5764705882352941,
+    0.4392156862745098,
+    0.8588235294117647,
+    1.0
+   ],
+   "warnings": []
+  },
+  {
+   "error": null,
+   "input": "mediumseagreen",
+   "result": [
+    0.23529411764705882,
+    0.7019607843137254,
+    0.44313725490196076,
+    1.0
+   ],
+   "warnings": []
+  },
+  {
+   "error": null,
+   "input": "mediumslateblue",
+   "result": [
+    0.4823529411764706,
+    0.40784313725490196,
+    0.9333333333333333,
+    1.0
+   ],
+   "warnings": []
+  },
+  {
+   "error": null,
+   "input": "mediumspringgreen",
+   "result": [
+    0.0,
+    0.9803921568627451,
+    0.6039215686274509,
+    1.0
+   ],
+   "warnings": []
+  },
+  {
+   "error": null,
+   "input": "mediumturquoise",
+   "result": [
+    0.2823529411764706,
+    0.8196078431372549,
+    0.8,
+    1.0
+   ],
+   "warnings": []
+  },
+  {
+   "error": null,
+   "input": "mediumvioletred",
+   "result": [
+    0.7803921568627451,
+    0.08235294117647059,
+    0.5215686274509804,
+    1.0
+   ],
+   "warnings": []
+  },
+  {
+   "error": null,
+   "input": "midnightblue",
+   "result": [
+    0.09803921568627451,
+    0.09803921568627451,
+    0.4392156862745098,
+    1.0
+   ],
+   "warnings": []
+  },
+  {
+   "error": null,
+   "input": "mintcream",
+   "result": [
+    0.9607843137254902,
+    1.0,
+    0.9803921568627451,
+    1.0
+   ],
+   "warnings": []
+  },
+  {
+   "error": null,
+   "input": "mistyrose",
+   "result": [
+    1.0,
+    0.8941176470588236,
+    0.8823529411764706,
+    1.0
+   ],
+   "warnings": []
+  },
+  {
+   "error": null,
+   "input": "moccasin",
+   "result": [
+    1.0,
+    0.8941176470588236,
+    0.7098039215686275,
+    1.0
+   ],
+   "warnings": []
+  },
+  {
+   "error": null,
+   "input": "navajowhite",
+   "result": [
+    1.0,
+    0.8705882352941177,
+    0.6784313725490196,
+    1.0
+   ],
+   "warnings": []
+  },
+  {
+   "error": null,
+   "input": "navy",
+   "result": [
+    0.0,
+    0.0,
+    0.5019607843137255,
+    1.0
+   ],
+   "warnings": []
+  },
+  {
+   "error": null,
+   "input": "oldlace",
+   "result": [
+    0.9921568627450981,
+    0.9607843137254902,
+    0.9019607843137255,
+    1.0
+   ],
+   "warnings": []
+  },
+  {
+   "error": null,
+   "input": "olive",
+   "result": [
+    0.5019607843137255,
+    0.5019607843137255,
+    0.0,
+    1.0
+   ],
+   "warnings": []
+  },
+  {
+   "error": null,
+   "input": "olivedrab",
+   "result": [
+    0.4196078431372549,
+    0.5568627450980392,
+    0.13725490196078433,
+    1.0
+   ],
+   "warnings": []
+  },
+  {
+   "error": null,
+   "input": "orange",
+   "result": [
+    1.0,
+    0.6470588235294118,
+    0.0,
+    1.0
+   ],
+   "warnings": []
+  },
+  {
+   "error": null,
+   "input": "orangered",
+   "result": [
+    1.0,
+    0.27058823529411763,
+    0.0,
+    1.0
+   ],
+   "warnings": []
+  },
+  {
+   "error": null,
+   "input": "orchid",
+   "result": [
+    0.8549019607843137,
+    0.4392156862745098,
+    0.8392156862745098,
+    1.0
+   ],
+   "warnings": []
+  },
+  {
+   "error": null,
+   "input": "palegoldenrod",
+   "result": [
+    0.9333333333333333,
+    0.9098039215686274,
+    0.6666666666666666,
+    1.0
+   ],
+   "warnings": []
+  },
+  {
+   "error": null,
+   "input": "palegreen",
+   "result": [
+    0.596078431372549,
+    0.984313725490196,
+    0.596078431372549,
+    1.0
+   ],
+   "warnings": []
+  },
+  {
+   "error": null,
+   "input": "paleturquoise",
+   "result": [
+    0.6862745098039216,
+    0.9333333333333333,
+    0.9333333333333333,
+    1.0
+   ],
+   "warnings": []
+  },
+  {
+   "error": null,
+   "input": "palevioletred",
+   "result": [
+    0.8588235294117647,
+    0.4392156862745098,
+    0.5764705882352941,
+    1.0
+   ],
+   "warnings": []
+  },
+  {
+   "error": null,
+   "input": "papayawhip",
+   "result": [
+    1.0,
+    0.9372549019607843,
+    0.8352941176470589,
+    1.0
+   ],
+   "warnings": []
+  },
+  {
+   "error": null,
+   "input": "peachpuff",
+   "result": [
+    1.0,
+    0.8549019607843137,
+    0.7254901960784313,
+    1.0
+   ],
+   "warnings": []
+  },
+  {
+   "error": null,
+   "input": "peru",
+   "result": [
+    0.803921568627451,
+    0.5215686274509804,
+    0.24705882352941178,
+    1.0
+   ],
+   "warnings": []
+  },
+  {
+   "error": null,
+   "input": "pink",
+   "result": [
+    1.0,
+    0.7529411764705882,
+    0.796078431372549,
+    1.0
+   ],
+   "warnings": []
+  },
+  {
+   "error": null,
+   "input": "plum",
+   "result": [
+    0.8666666666666667,
+    0.6274509803921569,
+    0.8666666666666667,
+    1.0
+   ],
+   "warnings": []
+  },
+  {
+   "error": null,
+   "input": "powderblue",
+   "result": [
+    0.6901960784313725,
+    0.8784313725490196,
+    0.9019607843137255,
+    1.0
+   ],
+   "warnings": []
+  },
+  {
+   "error": null,
+   "input": "purple",
+   "result": [
+    0.5019607843137255,
+    0.0,
+    0.5019607843137255,
+    1.0
+   ],
+   "warnings": []
+  },
+  {
+   "error": null,
+   "input": "red",
+   "result": [
+    1.0,
+    0.0,
+    0.0,
+    1.0
+   ],
+   "warnings": []
+  },
+  {
+   "error": null,
+   "input": "rosybrown",
+   "result": [
+    0.7372549019607844,
+    0.5607843137254902,
+    0.5607843137254902,
+    1.0
+   ],
+   "warnings": []
+  },
+  {
+   "error": null,
+   "input": "royalblue",
+   "result": [
+    0.2549019607843137,
+    0.4117647058823529,
+    0.8823529411764706,
+    1.0
+   ],
+   "warnings": []
+  },
+  {
+   "error": null,
+   "input": "saddlebrown",
+   "result": [
+    0.5450980392156862,
+    0.27058823529411763,
+    0.07450980392156863,
+    1.0
+   ],
+   "warnings": []
+  },
+  {
+   "error": null,
+   "input": "salmon",
+   "result": [
+    0.9803921568627451,
+    0.5019607843137255,
+    0.4470588235294118,
+    1.0
+   ],
+   "warnings": []
+  },
+  {
+   "error": null,
+   "input": "sandybrown",
+   "result": [
+    0.9568627450980393,
+    0.6431372549019608,
+    0.3764705882352941,
+    1.0
+   ],
+   "warnings": []
+  },
+  {
+   "error": null,
+   "input": "seagreen",
+   "result": [
+    0.1803921568627451,
+    0.5450980392156862,
+    0.3411764705882353,
+    1.0
+   ],
+   "warnings": []
+  },
+  {
+   "error": null,
+   "input": "seashell",
+   "result": [
+    1.0,
+    0.9607843137254902,
+    0.9333333333333333,
+    1.0
+   ],
+   "warnings": []
+  },
+  {
+   "error": null,
+   "input": "sienna",
+   "result": [
+    0.6274509803921569,
+    0.3215686274509804,
+    0.17647058823529413,
+    1.0
+   ],
+   "warnings": []
+  },
+  {
+   "error": null,
+   "input": "silver",
+   "result": [
+    0.7529411764705882,
+    0.7529411764705882,
+    0.7529411764705882,
+    1.0
+   ],
+   "warnings": []
+  },
+  {
+   "error": null,
+   "input": "skyblue",
+   "result": [
+    0.5294117647058824,
+    0.807843137254902,
+    0.9215686274509803,
+    1.0
+   ],
+   "warnings": []
+  },
+  {
+   "error": null,
+   "input": "slateblue",
+   "result": [
+    0.41568627450980394,
+    0.35294117647058826,
+    0.803921568627451,
+    1.0
+   ],
+   "warnings": []
+  },
+  {
+   "error": null,
+   "input": "slategray",
+   "result": [
+    0.4392156862745098,
+    0.5019607843137255,
+    0.5647058823529412,
+    1.0
+   ],
+   "warnings": []
+  },
+  {
+   "error": null,
+   "input": "slategrey",
+   "result": [
+    0.4392156862745098,
+    0.5019607843137255,
+    0.5647058823529412,
+    1.0
+   ],
+   "warnings": []
+  },
+  {
+   "error": null,
+   "input": "snow",
+   "result": [
+    1.0,
+    0.9803921568627451,
+    0.9803921568627451,
+    1.0
+   ],
+   "warnings": []
+  },
+  {
+   "error": null,
+   "input": "springgreen",
+   "result": [
+    0.0,
+    1.0,
+    0.4980392156862745,
+    1.0
+   ],
+   "warnings": []
+  },
+  {
+   "error": null,
+   "input": "steelblue",
+   "result": [
+    0.27450980392156865,
+    0.5098039215686274,
+    0.7058823529411765,
+    1.0
+   ],
+   "warnings": []
+  },
+  {
+   "error": null,
+   "input": "tan",
+   "result": [
+    0.8235294117647058,
+    0.7058823529411765,
+    0.5490196078431373,
+    1.0
+   ],
+   "warnings": []
+  },
+  {
+   "error": null,
+   "input": "teal",
+   "result": [
+    0.0,
+    0.5019607843137255,
+    0.5019607843137255,
+    1.0
+   ],
+   "warnings": []
+  },
+  {
+   "error": null,
+   "input": "thistle",
+   "result": [
+    0.8470588235294118,
+    0.7490196078431373,
+    0.8470588235294118,
+    1.0
+   ],
+   "warnings": []
+  },
+  {
+   "error": null,
+   "input": "tomato",
+   "result": [
+    1.0,
+    0.38823529411764707,
+    0.2784313725490196,
+    1.0
+   ],
+   "warnings": []
+  },
+  {
+   "error": null,
+   "input": "turquoise",
+   "result": [
+    0.25098039215686274,
+    0.8784313725490196,
+    0.8156862745098039,
+    1.0
+   ],
+   "warnings": []
+  },
+  {
+   "error": null,
+   "input": "violet",
+   "result": [
+    0.9333333333333333,
+    0.5098039215686274,
+    0.9333333333333333,
+    1.0
+   ],
+   "warnings": []
+  },
+  {
+   "error": null,
+   "input": "wheat",
+   "result": [
+    0.9607843137254902,
+    0.8705882352941177,
+    0.7019607843137254,
+    1.0
+   ],
+   "warnings": []
+  },
+  {
+   "error": null,
+   "input": "white",
+   "result": [
+    1.0,
+    1.0,
+    1.0,
+    1.0
+   ],
+   "warnings": []
+  },
+  {
+   "error": null,
+   "input": "whitesmoke",
+   "result": [
+    0.9607843137254902,
+    0.9607843137254902,
+    0.9607843137254902,
+    1.0
+   ],
+   "warnings": []
+  },
+  {
+   "error": null,
+   "input": "yellow",
+   "result": [
+    1.0,
+    1.0,
+    0.0,
+    1.0
+   ],
+   "warnings": []
+  },
+  {
+   "error": null,
+   "input": "yellowgreen",
+   "result": [
+    0.6039215686274509,
+    0.803921568627451,
+    0.19607843137254902,
+    1.0
+   ],
+   "warnings": []
+  },
+  {
+   "error": null,
+   "input": null,
+   "result": null,
+   "warnings": []
+  },
+  {
+   "error": null,
+   "input": "",
+   "result": null,
+   "warnings": []
+  },
+  {
+   "error": null,
+   "input": "   ",
+   "result": null,
+   "warnings": []
+  },
+  {
+   "error": null,
+   "input": "none",
+   "result": null,
+   "warnings": []
+  },
+  {
+   "error": null,
+   "input": "NONE",
+   "result": null,
+   "warnings": []
+  },
+  {
+   "error": null,
+   "input": "transparent",
+   "result": [
+    0.0,
+    0.0,
+    0.0,
+    0.0
+   ],
+   "warnings": []
+  },
+  {
+   "error": null,
+   "input": "currentColor",
+   "result": [
+    0.0,
+    0.0,
+    0.0,
+    1.0
+   ],
+   "warnings": [
+    "currentColor is not supported; using black"
+   ]
+  },
+  {
+   "error": null,
+   "input": "url(#gradient)",
+   "result": [
+    0.0,
+    0.0,
+    0.0,
+    1.0
+   ],
+   "warnings": [
+    "paint servers such as gradients and patterns are not supported; using black"
+   ]
+  },
+  {
+   "error": null,
+   "input": "url(#pattern)",
+   "result": [
+    0.0,
+    0.0,
+    0.0,
+    1.0
+   ],
+   "warnings": [
+    "paint servers such as gradients and patterns are not supported; using black"
+   ]
+  },
+  {
+   "error": null,
+   "input": "#f00",
+   "result": [
+    1.0,
+    0.0,
+    0.0,
+    1.0
+   ],
+   "warnings": []
+  },
+  {
+   "error": null,
+   "input": "#F00",
+   "result": [
+    1.0,
+    0.0,
+    0.0,
+    1.0
+   ],
+   "warnings": []
+  },
+  {
+   "error": null,
+   "input": "#f008",
+   "result": [
+    1.0,
+    0.0,
+    0.0,
+    0.5333333333333333
+   ],
+   "warnings": []
+  },
+  {
+   "error": null,
+   "input": "#ff0000",
+   "result": [
+    1.0,
+    0.0,
+    0.0,
+    1.0
+   ],
+   "warnings": []
+  },
+  {
+   "error": null,
+   "input": "#FF0000",
+   "result": [
+    1.0,
+    0.0,
+    0.0,
+    1.0
+   ],
+   "warnings": []
+  },
+  {
+   "error": null,
+   "input": "#ff000080",
+   "result": [
+    1.0,
+    0.0,
+    0.0,
+    0.5019607843137255
+   ],
+   "warnings": []
+  },
+  {
+   "error": "ValueError",
+   "input": "#gg0",
+   "result": null,
+   "warnings": []
+  },
+  {
+   "error": null,
+   "input": "#12345",
+   "result": [
+    0.0,
+    0.0,
+    0.0,
+    1.0
+   ],
+   "warnings": [
+    "unsupported colour '#12345'; using black"
+   ]
+  },
+  {
+   "error": null,
+   "input": "#1234567",
+   "result": [
+    0.0,
+    0.0,
+    0.0,
+    1.0
+   ],
+   "warnings": [
+    "unsupported colour '#1234567'; using black"
+   ]
+  },
+  {
+   "error": null,
+   "input": "#12",
+   "result": [
+    0.0,
+    0.0,
+    0.0,
+    1.0
+   ],
+   "warnings": [
+    "unsupported colour '#12'; using black"
+   ]
+  },
+  {
+   "error": null,
+   "input": "rgb(255, 0, 0)",
+   "result": [
+    1.0,
+    0.0,
+    0.0,
+    1.0
+   ],
+   "warnings": []
+  },
+  {
+   "error": null,
+   "input": "rgb(100%, 0%, 0%)",
+   "result": [
+    1.0,
+    0.0,
+    0.0,
+    1.0
+   ],
+   "warnings": []
+  },
+  {
+   "error": null,
+   "input": "rgb(255 0 0)",
+   "result": [
+    1.0,
+    0.0,
+    0.0,
+    1.0
+   ],
+   "warnings": []
+  },
+  {
+   "error": null,
+   "input": "rgba(255, 0, 0, 0.5)",
+   "result": [
+    1.0,
+    0.0,
+    0.0,
+    0.5
+   ],
+   "warnings": []
+  },
+  {
+   "error": null,
+   "input": "rgba(100%, 0%, 0%, 50%)",
+   "result": [
+    1.0,
+    0.0,
+    0.0,
+    0.5
+   ],
+   "warnings": []
+  },
+  {
+   "error": null,
+   "input": "rgb(300, -20, 0)",
+   "result": [
+    1.0,
+    0.0,
+    0.0,
+    1.0
+   ],
+   "warnings": []
+  },
+  {
+   "error": null,
+   "input": "rgb(1, 2)",
+   "result": [
+    0.0,
+    0.0,
+    0.0,
+    1.0
+   ],
+   "warnings": [
+    "invalid colour 'rgb(1, 2)'; using black"
+   ]
+  },
+  {
+   "error": null,
+   "input": "rgb(a, b, c)",
+   "result": [
+    0.0,
+    0.0,
+    0.0,
+    1.0
+   ],
+   "warnings": [
+    "invalid colour 'rgb(a, b, c)'; using black"
+   ]
+  },
+  {
+   "error": null,
+   "input": "rgb()",
+   "result": [
+    0.0,
+    0.0,
+    0.0,
+    1.0
+   ],
+   "warnings": [
+    "invalid colour 'rgb()'; using black"
+   ]
+  },
+  {
+   "error": null,
+   "input": "hsl(0, 100%, 50%)",
+   "result": [
+    1.0,
+    0.0,
+    0.0,
+    1.0
+   ],
+   "warnings": []
+  },
+  {
+   "error": null,
+   "input": "hsl(120, 100%, 50%)",
+   "result": [
+    0.0,
+    1.0,
+    0.0,
+    1.0
+   ],
+   "warnings": []
+  },
+  {
+   "error": null,
+   "input": "hsl(240, 100%, 50%)",
+   "result": [
+    0.0,
+    0.0,
+    1.0,
+    1.0
+   ],
+   "warnings": []
+  },
+  {
+   "error": null,
+   "input": "hsl(120, 100, 50)",
+   "result": [
+    1.0,
+    1.0,
+    1.0,
+    1.0
+   ],
+   "warnings": []
+  },
+  {
+   "error": null,
+   "input": "hsl(-120, 50%, 25%)",
+   "result": [
+    0.125,
+    0.125,
+    0.375,
+    1.0
+   ],
+   "warnings": []
+  },
+  {
+   "error": null,
+   "input": "hsla(240, 100%, 50%, 0.25)",
+   "result": [
+    0.0,
+    0.0,
+    1.0,
+    0.25
+   ],
+   "warnings": []
+  },
+  {
+   "error": null,
+   "input": "hsla(0, 0%, 0%, 50%)",
+   "result": [
+    0.0,
+    0.0,
+    0.0,
+    0.5
+   ],
+   "warnings": []
+  },
+  {
+   "error": null,
+   "input": "hsl(0, 150%, -10%)",
+   "result": [
+    0.0,
+    0.0,
+    0.0,
+    1.0
+   ],
+   "warnings": []
+  },
+  {
+   "error": null,
+   "input": "hsl(0)",
+   "result": [
+    0.0,
+    0.0,
+    0.0,
+    1.0
+   ],
+   "warnings": [
+    "invalid colour 'hsl(0)'; using black"
+   ]
+  },
+  {
+   "error": null,
+   "input": "notacolor",
+   "result": [
+    0.0,
+    0.0,
+    0.0,
+    1.0
+   ],
+   "warnings": [
+    "unsupported colour 'notacolor'; using black"
+   ]
+  },
+  {
+   "error": null,
+   "input": "  RED  ",
+   "result": [
+    1.0,
+    0.0,
+    0.0,
+    1.0
+   ],
+   "warnings": []
+  }
+ ]
+}

@@ -85,6 +85,14 @@ python3 tests/run_tests.py --nuke=/Applications/Nuke17.0v4/Nuke17.0v4.app/Conten
 
 The driver locates Nuke from `--nuke`, then `NUKE_BIN`, then `nuke` on `PATH`, then the newest installed macOS application bundle. Each fixture checks control point positions, tangents, shape attributes, feather centres, rendered alpha and colour samples taken through `Node.sample()`, expected warnings, and that every command registered in `menu.py` points at a function that exists.
 
+An offline unit suite pins the pure code (path parser, primitives, colours, styles, transforms, geometry, curve-script rewrite) without Nuke, replaying golden snapshots captured from the current behaviour:
+
+```bash
+python3 -B -m unittest discover -s tests/unit
+```
+
+The goldens live in `tests/unit/data/`. To re-pin them deliberately, run `tests/unit/capture_curvescript.py` under Nuke (raw curve serialisations) and then `python3 -B tests/unit/capture_golden.py`; review every diff.
+
 ---
 
 ## Compatibility
