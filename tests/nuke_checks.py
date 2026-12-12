@@ -18,6 +18,10 @@ import re
 import sys
 import traceback
 
+# Keep the repository free of __pycache__ folders: importing the converter
+# below would otherwise leave one next to it.
+sys.dont_write_bytecode = True
+
 import nuke
 import nuke.rotopaint as rp
 
