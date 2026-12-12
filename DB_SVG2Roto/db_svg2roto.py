@@ -540,14 +540,8 @@ def _viewbox(root):
     vb_str = root.get("viewBox") or root.get("viewbox")
     if vb_str:
         return tuple(_numbers(vb_str)[:4])
-    # Without viewBox, width/height are parsed twice: the second pass uses
-    # the first result as its own reference, so 50% lands at 25% of 1920.
     svg_w = _parse_length(root.get("width"), 1920.0, 1920.0)
     svg_h = _parse_length(root.get("height"), 1080.0, 1080.0)
-    if root.get("width"):
-        svg_w = _parse_length(root.get("width"), svg_w, svg_w)
-    if root.get("height"):
-        svg_h = _parse_length(root.get("height"), svg_h, svg_h)
     return (0.0, 0.0, svg_w, svg_h)
 
 

@@ -50,12 +50,9 @@ class TestViewboxFallback(unittest.TestCase):
     def test_defaults_when_missing(self):
         self.assertEqual(m._viewbox(self.root({})), (0.0, 0.0, 1920.0, 1080.0))
 
-    def test_percentage_width_is_parsed_twice(self):
-        # CURRENT BEHAVIOUR, quirk: without a viewBox the width is parsed
-        # once against 1920 and again against the result, so 50% lands at
-        # 480, not 960. Pinned; changing it is a behaviour change.
+    def test_percentage_width(self):
         self.assertEqual(m._viewbox(self.root({"width": "50%", "height": "100"})),
-                         (0.0, 0.0, 480.0, 100.0))
+                         (0.0, 0.0, 960.0, 100.0))
 
     def test_units(self):
         self.assertEqual(m._viewbox(self.root({"width": "1in", "height": "2in"})),
@@ -74,11 +71,9 @@ class TestViewboxFallback(unittest.TestCase):
         root = self.root({"viewBox": "0 0 100 200 999"})
         self.assertEqual(m._viewbox(root), (0.0, 0.0, 100.0, 200.0))
 
-    def test_percentage_height_is_parsed_twice(self):
-        # Same quirk as the width: 50% of 1080 is 540, re-parsed against
-        # itself it lands at 270.
+    def test_percentage_height(self):
         self.assertEqual(m._viewbox(self.root({"height": "50%"})),
-                         (0.0, 0.0, 1920.0, 270.0))
+                         (0.0, 0.0, 1920.0, 540.0))
 
 
 class TestViewportSemantics(unittest.TestCase):
