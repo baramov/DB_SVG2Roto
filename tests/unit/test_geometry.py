@@ -237,6 +237,27 @@ class TestGeometrySemantics(unittest.TestCase):
         self.assertTrue(m._bridge_is_clear(SQUARE[outer_index], HOLE[hole_index],
                                            [SQUARE, HOLE]))
 
+    def test_band_anchor_falls_back_when_the_cut_crosses(self):
+        # A blocker spanning x 40..60 at y 10..20: the closest cut from the
+        # bottom edge to the hole at (45, 40) crosses it properly, so the
+        # anchor must fall back to a vertex bridge (t == 0).
+        blocker = [(40.0, 10.0), (60.0, 10.0), (60.0, 20.0), (40.0, 20.0)]
+        hole = square_segments(HOLE)
+        index, t, anchor = m._band_anchor(square_segments(SQUARE), hole,
+                                          [SQUARE, HOLE, blocker])
+        self.assertEqual(t, 0.0)
+        self.assertIn(anchor, HOLE)
+        self.assertTrue(m._bridge_is_clear(SQUARE[index], anchor,
+                                           [SQUARE, HOLE, blocker]))
+
+    def test_band_anchor_uses_the_closest_point_when_clear(self):
+        hole = square_segments(HOLE)
+        index, t, anchor = m._band_anchor(square_segments(SQUARE), hole,
+                                          [SQUARE, HOLE])
+        self.assertEqual(anchor, (45.0, 40.0))
+        self.assertAlmostEqual(t, 0.45)  # projection on the bottom edge
+        self.assertEqual(index, 0)
+
 
 if __name__ == "__main__":
     unittest.main()

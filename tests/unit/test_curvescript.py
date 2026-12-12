@@ -90,6 +90,28 @@ class TestRewriteEdgeCases(unittest.TestCase):
     def test_empty_text(self):
         self.assertEqual(m._rewrite_curves(""), "")
 
+    def test_empty_point_list_keeps_the_group(self):
+        # A curvegroup whose main curve has no point entries: the point list
+        # is left alone, the feather still collapses, braces stay balanced.
+        text = ("{curvegroup S 512 bezier\n"
+                "{{cc\n{f 8192}\n{p {}}}\n"
+                "{cc\n{f 8192}\n{p {}}}}\n"
+                "{tx {a opc 1}}}")
+        out = m._rewrite_curves(text)
+        self.assertEqual(out.count("{"), out.count("}"))
+        self.assertIn("idem", out)
+        self.assertIn("{p {}}", out)
+
+    def test_short_point_entries_are_skipped(self):
+        text = ("{curvegroup S 512 bezier\n"
+                "{{cc\n{f 8192}\n{p x41880000\n{1}\n{2 3}\n{4 5}\n{6 7}}} idem}\n"
+                "{tx {a opc 1}}}")
+        out = m._rewrite_curves(text)
+        self.assertEqual(out.count("{"), out.count("}"))
+        # The one-token entry is dropped, the pairs are normalised.
+        self.assertNotIn("{1}\n", out)
+        self.assertIn("{2 3}", out)
+
 
 if __name__ == "__main__":
     unittest.main()

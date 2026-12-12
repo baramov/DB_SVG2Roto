@@ -36,6 +36,37 @@ class TestViewportGolden(unittest.TestCase):
                         self.assertEqual(m.get_warnings(), fit["warnings"])
 
 
+class TestViewboxFallback(unittest.TestCase):
+    """The width/height path, which no fixture exercises (all have viewBox)."""
+
+    def root(self, attrib):
+        import xml.etree.ElementTree as ET
+        return ET.Element("svg", attrib)
+
+    def test_width_height_only(self):
+        self.assertEqual(m._viewbox(self.root({"width": "800", "height": "600"})),
+                         (0.0, 0.0, 800.0, 600.0))
+
+    def test_defaults_when_missing(self):
+        self.assertEqual(m._viewbox(self.root({})), (0.0, 0.0, 1920.0, 1080.0))
+
+    def test_percentage_width_is_parsed_twice(self):
+        # CURRENT BEHAVIOUR, quirk: without a viewBox the width is parsed
+        # once against 1920 and again against the result, so 50% lands at
+        # 480, not 960. Pinned; changing it is a behaviour change.
+        self.assertEqual(m._viewbox(self.root({"width": "50%", "height": "100"})),
+                         (0.0, 0.0, 480.0, 100.0))
+
+    def test_units(self):
+        self.assertEqual(m._viewbox(self.root({"width": "1in", "height": "2in"})),
+                         (0.0, 0.0, 96.0, 192.0))
+
+    def test_viewbox_wins_over_width_height(self):
+        root = self.root({"width": "800", "height": "600",
+                          "viewBox": "10 20 300 400"})
+        self.assertEqual(m._viewbox(root), (10.0, 20.0, 300.0, 400.0))
+
+
 class TestViewportSemantics(unittest.TestCase):
     def test_none_is_one_unit_per_pixel_flipped(self):
         viewport = m._Viewport((0.0, 0.0, 100.0, 100.0), None,
