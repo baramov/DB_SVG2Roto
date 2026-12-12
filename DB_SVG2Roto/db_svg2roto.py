@@ -1678,6 +1678,14 @@ def _insert_holes(outer, placed):
     return segments
 
 
+def _default_obstacles(outer, holes):
+    """Obstacle polygons from segment starts, mirroring _band_contour."""
+    obstacles = [[segment.start for segment in outer]]
+    obstacles += [[segment.start for segment in hole]
+                  for hole, _ in holes if len(hole) >= 2]
+    return obstacles
+
+
 def _band_segments(outer, holes, obstacles=None):
     """Closed contour with holes, keeping the Bezier handles.
 
@@ -1689,9 +1697,7 @@ def _band_segments(outer, holes, obstacles=None):
         return list(outer)
 
     if obstacles is None:
-        obstacles = [[segment.start for segment in outer]]
-        obstacles += [[segment.start for segment in hole]
-                      for hole, _ in holes if len(hole) >= 2]
+        obstacles = _default_obstacles(outer, holes)
 
     placed = []
     for hole, flip in holes:
