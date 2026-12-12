@@ -6,6 +6,33 @@ import nuke
 import nuke.rotopaint as rp
 
 
+# ------------------------------------------------------------------------------
+# WARNINGS
+# ------------------------------------------------------------------------------
+
+_warnings = []
+
+
+def _warn(message):
+    """Record a non-fatal conversion problem and report it to the user."""
+    if message in _warnings:
+        return
+    _warnings.append(message)
+    try:
+        nuke.warning("DB SVG2Roto: %s" % message)
+    except Exception:
+        print("DB SVG2Roto: warning: %s" % message)
+
+
+def get_warnings():
+    """Return the warnings collected by the last conversion."""
+    return list(_warnings)
+
+
+def _reset_warnings():
+    del _warnings[:]
+
+
 # ==============================================================================
 # 1. BUILT-IN SVG PARSER (STANDARD PYTHON ONLY, NO EXTERNAL DEPENDENCIES)
 # ==============================================================================
@@ -342,191 +369,257 @@ def _arc_to_cubics(p0, rx, ry, x_axis_rotation, large_arc_flag, sweep_flag, p1):
     return cubics
 
 
-_PATH_TOKEN_RE = re.compile(
-    r"([MmZzLlHhVvCcSsQqTtAa])|([-+]?(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?)"
-)
+_PATH_COMMANDS = frozenset("MmZzLlHhVvCcSsQqTtAa")
+_NUMBER_RE = re.compile(r"[-+]?(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?")
+_PATH_SEPARATORS = " \t\r\n,"
+
+
+class _PathDataError(Exception):
+    """Raised when the path data ends in the middle of an argument group."""
+
+
+class _PathScanner(object):
+    """On-demand scanner for the SVG path 'd' grammar.
+
+    The grammar cannot be tokenized up front: an arc flag is a single
+    character, so '01160' is two flags followed by the number 160. Arguments
+    are read one at a time, with the caller knowing their type.
+    """
+
+    def __init__(self, text):
+        self.text = text or ""
+        self.pos = 0
+
+    def at_end(self):
+        self.skip_separators()
+        return self.pos >= len(self.text)
+
+    def skip_separators(self):
+        text = self.text
+        length = len(text)
+        while self.pos < length and text[self.pos] in _PATH_SEPARATORS:
+            self.pos += 1
+
+    def peek_command(self):
+        self.skip_separators()
+        if self.pos >= len(self.text):
+            return None
+        char = self.text[self.pos]
+        return char if char in _PATH_COMMANDS else None
+
+    def read_command(self):
+        command = self.peek_command()
+        if command is None:
+            raise _PathDataError("expected a path command at offset %d" % self.pos)
+        self.pos += 1
+        return command
+
+    def next_is_number(self):
+        self.skip_separators()
+        if self.pos >= len(self.text):
+            return False
+        char = self.text[self.pos]
+        return char.isdigit() or char in "+-."
+
+    def read_number(self):
+        self.skip_separators()
+        match = _NUMBER_RE.match(self.text, self.pos)
+        if match is None:
+            raise _PathDataError("expected a number at offset %d" % self.pos)
+        self.pos = match.end()
+        return float(match.group(0))
+
+    def read_flag(self):
+        self.skip_separators()
+        if self.pos >= len(self.text):
+            raise _PathDataError("expected an arc flag at the end of the data")
+        char = self.text[self.pos]
+        if char == "0":
+            self.pos += 1
+            return False
+        if char == "1":
+            self.pos += 1
+            return True
+        # Tolerate malformed flags such as "0.0" or "2".
+        return self.read_number() != 0.0
 
 
 def _parse_svg_path_d(d_str):
-    """Parse the d attribute into [(segments, is_closed), ...]."""
-    if not d_str:
-        return []
+    """Parse the d attribute into [(segments, is_closed), ...].
 
-    tokens = []
-    for cmd, num in _PATH_TOKEN_RE.findall(d_str):
-        if cmd:
-            tokens.append(cmd)
-        elif num:
-            tokens.append(float(num))
-
+    Malformed data never raises: parsing stops at the first problem and the
+    geometry collected so far is kept, which matches SVG error processing.
+    """
+    scanner = _PathScanner(d_str)
     subpaths = []
-    cur_segments = []
-    cur_pt = (0.0, 0.0)
+    segments = []
+    point = (0.0, 0.0)
     subpath_start = (0.0, 0.0)
-    last_ctrl = None
-    last_cmd = ""
+    cubic_control = None
+    quad_control = None
+    command = None
 
-    idx = 0
-    n = len(tokens)
-    cmd = ""
+    def finish(closed):
+        if segments:
+            subpaths.append((list(segments), closed))
+            del segments[:]
 
-    def next_num():
-        nonlocal idx
-        val = tokens[idx]
-        idx += 1
-        return val
+    def read_pair(relative):
+        x = scanner.read_number()
+        y = scanner.read_number()
+        if relative:
+            return (point[0] + x, point[1] + y)
+        return (x, y)
 
-    def has_num():
-        return idx < n and isinstance(tokens[idx], float)
+    try:
+        while not scanner.at_end():
+            position = scanner.pos
+            letter = scanner.peek_command()
 
-    while idx < n:
-        if isinstance(tokens[idx], str):
-            cmd = tokens[idx]
-            idx += 1
-        else:
-            if cmd == "M":
-                cmd = "L"
-            elif cmd == "m":
-                cmd = "l"
+            if letter is not None:
+                command = scanner.read_command()
+            elif command is None:
+                _warn("path data does not start with a moveto; the rest is ignored")
+                break
+            elif command in "Zz":
+                _warn("unexpected data after closepath; the rest is ignored")
+                break
+            elif command == "M":
+                command = "L"
+            elif command == "m":
+                command = "l"
 
-        if cmd in ("M", "m"):
-            if cur_segments:
-                subpaths.append((cur_segments, False))
-                cur_segments = []
-            x, y = next_num(), next_num()
-            if cmd == "m":
-                x += cur_pt[0]
-                y += cur_pt[1]
-            cur_pt = (x, y)
-            subpath_start = cur_pt
-            last_ctrl = None
-            last_cmd = cmd
+            relative = command.islower()
+            upper = command.upper()
 
-            while has_num():
-                lx, ly = next_num(), next_num()
-                if cmd == "m":
-                    lx += cur_pt[0]
-                    ly += cur_pt[1]
-                cur_segments.append(CubicSeg.from_line(cur_pt, (lx, ly)))
-                cur_pt = (lx, ly)
-                last_cmd = "L" if cmd == "M" else "l"
+            if upper == "Z":
+                if segments and math.hypot(point[0] - subpath_start[0],
+                                           point[1] - subpath_start[1]) > 1e-6:
+                    segments.append(CubicSeg.from_line(point, subpath_start))
+                finish(True)
+                point = subpath_start
+                cubic_control = None
+                quad_control = None
 
-        elif cmd in ("Z", "z"):
-            if math.hypot(cur_pt[0] - subpath_start[0], cur_pt[1] - subpath_start[1]) > 1e-5:
-                cur_segments.append(CubicSeg.from_line(cur_pt, subpath_start))
-            if cur_segments:
-                subpaths.append((cur_segments, True))
-                cur_segments = []
-            cur_pt = subpath_start
-            last_ctrl = None
-            last_cmd = cmd
+            elif upper == "M":
+                target = read_pair(relative)
+                finish(False)
+                point = target
+                subpath_start = target
+                cubic_control = None
+                quad_control = None
+                while scanner.next_is_number():
+                    target = read_pair(relative)
+                    segments.append(CubicSeg.from_line(point, target))
+                    point = target
 
-        elif cmd in ("L", "l"):
-            while has_num():
-                x, y = next_num(), next_num()
-                if cmd == "l":
-                    x += cur_pt[0]
-                    y += cur_pt[1]
-                cur_segments.append(CubicSeg.from_line(cur_pt, (x, y)))
-                cur_pt = (x, y)
-                last_ctrl = None
-                last_cmd = cmd
+            elif upper == "L":
+                while scanner.next_is_number():
+                    target = read_pair(relative)
+                    segments.append(CubicSeg.from_line(point, target))
+                    point = target
+                cubic_control = None
+                quad_control = None
 
-        elif cmd in ("H", "h"):
-            while has_num():
-                x = next_num()
-                if cmd == "h":
-                    x += cur_pt[0]
-                end = (x, cur_pt[1])
-                cur_segments.append(CubicSeg.from_line(cur_pt, end))
-                cur_pt = end
-                last_ctrl = None
-                last_cmd = cmd
+            elif upper == "H":
+                while scanner.next_is_number():
+                    x = scanner.read_number()
+                    if relative:
+                        x += point[0]
+                    target = (x, point[1])
+                    segments.append(CubicSeg.from_line(point, target))
+                    point = target
+                cubic_control = None
+                quad_control = None
 
-        elif cmd in ("V", "v"):
-            while has_num():
-                y = next_num()
-                if cmd == "v":
-                    y += cur_pt[1]
-                end = (cur_pt[0], y)
-                cur_segments.append(CubicSeg.from_line(cur_pt, end))
-                cur_pt = end
-                last_ctrl = None
-                last_cmd = cmd
+            elif upper == "V":
+                while scanner.next_is_number():
+                    y = scanner.read_number()
+                    if relative:
+                        y += point[1]
+                    target = (point[0], y)
+                    segments.append(CubicSeg.from_line(point, target))
+                    point = target
+                cubic_control = None
+                quad_control = None
 
-        elif cmd in ("C", "c"):
-            while has_num():
-                x1, y1, x2, y2, x, y = (
-                    next_num(), next_num(), next_num(), next_num(), next_num(), next_num()
-                )
-                if cmd == "c":
-                    x1 += cur_pt[0]; y1 += cur_pt[1]
-                    x2 += cur_pt[0]; y2 += cur_pt[1]
-                    x += cur_pt[0]; y += cur_pt[1]
-                cur_segments.append(CubicSeg(cur_pt, (x1, y1), (x2, y2), (x, y)))
-                cur_pt = (x, y)
-                last_ctrl = (x2, y2)
-                last_cmd = cmd
+            elif upper == "C":
+                while scanner.next_is_number():
+                    control1 = read_pair(relative)
+                    control2 = read_pair(relative)
+                    target = read_pair(relative)
+                    segments.append(CubicSeg(point, control1, control2, target))
+                    point = target
+                    cubic_control = control2
+                    quad_control = None
 
-        elif cmd in ("S", "s"):
-            while has_num():
-                x2, y2, x, y = next_num(), next_num(), next_num(), next_num()
-                if cmd == "s":
-                    x2 += cur_pt[0]; y2 += cur_pt[1]
-                    x += cur_pt[0]; y += cur_pt[1]
-                if last_cmd in ("C", "c", "S", "s") and last_ctrl is not None:
-                    x1 = 2.0 * cur_pt[0] - last_ctrl[0]
-                    y1 = 2.0 * cur_pt[1] - last_ctrl[1]
-                else:
-                    x1, y1 = cur_pt
-                cur_segments.append(CubicSeg(cur_pt, (x1, y1), (x2, y2), (x, y)))
-                cur_pt = (x, y)
-                last_ctrl = (x2, y2)
-                last_cmd = cmd
+            elif upper == "S":
+                while scanner.next_is_number():
+                    control2 = read_pair(relative)
+                    target = read_pair(relative)
+                    if cubic_control is None:
+                        control1 = point
+                    else:
+                        control1 = (2.0 * point[0] - cubic_control[0],
+                                    2.0 * point[1] - cubic_control[1])
+                    segments.append(CubicSeg(point, control1, control2, target))
+                    point = target
+                    cubic_control = control2
+                    quad_control = None
 
-        elif cmd in ("Q", "q"):
-            while has_num():
-                qx, qy, x, y = next_num(), next_num(), next_num(), next_num()
-                if cmd == "q":
-                    qx += cur_pt[0]; qy += cur_pt[1]
-                    x += cur_pt[0]; y += cur_pt[1]
-                cur_segments.append(CubicSeg.from_quad(cur_pt, (qx, qy), (x, y)))
-                cur_pt = (x, y)
-                last_ctrl = (qx, qy)
-                last_cmd = cmd
+            elif upper == "Q":
+                while scanner.next_is_number():
+                    control = read_pair(relative)
+                    target = read_pair(relative)
+                    segments.append(CubicSeg.from_quad(point, control, target))
+                    point = target
+                    quad_control = control
+                    cubic_control = None
 
-        elif cmd in ("T", "t"):
-            while has_num():
-                x, y = next_num(), next_num()
-                if cmd == "t":
-                    x += cur_pt[0]; y += cur_pt[1]
-                if last_cmd in ("Q", "q", "T", "t") and last_ctrl is not None:
-                    qx = 2.0 * cur_pt[0] - last_ctrl[0]
-                    qy = 2.0 * cur_pt[1] - last_ctrl[1]
-                else:
-                    qx, qy = cur_pt
-                cur_segments.append(CubicSeg.from_quad(cur_pt, (qx, qy), (x, y)))
-                cur_pt = (x, y)
-                last_ctrl = (qx, qy)
-                last_cmd = cmd
+            elif upper == "T":
+                while scanner.next_is_number():
+                    target = read_pair(relative)
+                    if quad_control is None:
+                        control = point
+                    else:
+                        control = (2.0 * point[0] - quad_control[0],
+                                   2.0 * point[1] - quad_control[1])
+                    segments.append(CubicSeg.from_quad(point, control, target))
+                    point = target
+                    quad_control = control
+                    cubic_control = None
 
-        elif cmd in ("A", "a"):
-            while has_num():
-                rx, ry, rot = next_num(), next_num(), next_num()
-                large_flag = int(next_num()) != 0
-                sweep_flag = int(next_num()) != 0
-                x, y = next_num(), next_num()
-                if cmd == "a":
-                    x += cur_pt[0]; y += cur_pt[1]
-                cubics = _arc_to_cubics(cur_pt, rx, ry, rot, large_flag, sweep_flag, (x, y))
-                cur_segments.extend(cubics)
-                cur_pt = (x, y)
-                last_ctrl = None
-                last_cmd = cmd
+            elif upper == "A":
+                while scanner.next_is_number():
+                    radius_x = scanner.read_number()
+                    radius_y = scanner.read_number()
+                    rotation = scanner.read_number()
+                    large_arc = scanner.read_flag()
+                    sweep = scanner.read_flag()
+                    target = read_pair(relative)
+                    try:
+                        segments.extend(_arc_to_cubics(
+                            point, radius_x, radius_y, rotation,
+                            large_arc, sweep, target))
+                    except (ZeroDivisionError, ValueError) as error:
+                        _warn("invalid arc parameters (%s); using a straight line" % error)
+                        segments.append(CubicSeg.from_line(point, target))
+                    point = target
+                    cubic_control = None
+                    quad_control = None
 
-    if cur_segments:
-        subpaths.append((cur_segments, False))
+            else:
+                _warn("unsupported path command %r; the rest is ignored" % command)
+                break
 
+            if scanner.pos == position:
+                _warn("path data parser made no progress; the rest is ignored")
+                break
+
+    except _PathDataError as error:
+        _warn("invalid path data: %s" % error)
+
+    finish(False)
     return subpaths
 
 
@@ -776,6 +869,7 @@ def svg_to_nuke_roto(svg_path=None, fit_mode="contain", flip_y=True, expand_stro
         if not svg_path:
             return
 
+    _reset_warnings()
     tree = ET.parse(svg_path)
     root = tree.getroot()
     css_rules = _parse_css_styles(root)
