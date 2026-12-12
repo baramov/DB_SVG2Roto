@@ -68,5 +68,8 @@
  ],
  "options": {
   "fit_mode": "none"
- }
+ },
+ "warnings": [
+  "unexpected data after closepath; the rest is ignored"
+ ]
 }

@@ -63,9 +63,19 @@ def main():
                 print("MISS %s: materialize was never reached" % name, flush=True)
                 return 2
             payload = {"format": [width, height], "options": options,
-                       "descriptor": captured["descriptor"]}
-            with open(os.path.join(out_dir, name + ".json"), "w",
-                      encoding="utf-8") as handle:
+                       "descriptor": captured["descriptor"],
+                       "warnings": nuke_checks.db_svg2roto.get_warnings()}
+            out_path = os.path.join(out_dir, name + ".json")
+            if os.path.isfile(out_path):
+                # The descriptor baseline was captured pre-refactoring; a
+                # re-capture must reproduce it exactly, only adding fields.
+                with open(out_path, encoding="utf-8") as handle:
+                    previous = json.load(handle)
+                if previous["descriptor"] != payload["descriptor"]:
+                    print("MISS %s: descriptor drifted from the baseline" % name,
+                          flush=True)
+                    return 2
+            with open(out_path, "w", encoding="utf-8") as handle:
                 json.dump(payload, handle, indent=1, sort_keys=True)
             print("captured %s" % name, flush=True)
     finally:

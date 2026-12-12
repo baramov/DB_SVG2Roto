@@ -48,6 +48,7 @@ class TestWalkGolden(unittest.TestCase):
                 descriptor = build_descriptor(fixture, payload)
                 seam.assert_matches(self, seam.jsonable(descriptor),
                                     payload["descriptor"])
+                self.assertEqual(m.get_warnings(), payload["warnings"])
 
 
 class TestWalkSemantics(unittest.TestCase):

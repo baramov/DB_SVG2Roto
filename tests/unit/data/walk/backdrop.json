@@ -229,5 +229,6 @@
  ],
  "options": {
   "fit_mode": "none"
- }
+ },
+ "warnings": []
 }

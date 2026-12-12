@@ -62,5 +62,6 @@
  "options": {
   "fit_mode": "none",
   "stroke_mode": "spline"
- }
+ },
+ "warnings": []
 }

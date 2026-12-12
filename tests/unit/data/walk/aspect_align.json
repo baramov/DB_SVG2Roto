@@ -82,5 +82,6 @@
  ],
  "options": {
   "fit_mode": "contain"
- }
+ },
+ "warnings": []
 }

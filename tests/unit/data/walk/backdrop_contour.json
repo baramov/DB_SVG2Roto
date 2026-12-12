@@ -251,5 +251,6 @@
  "options": {
   "fit_mode": "none",
   "hole_mode": "contour"
- }
+ },
+ "warnings": []
 }

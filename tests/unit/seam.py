@@ -51,7 +51,8 @@ def install():
         return existing
     stub = types.ModuleType("nuke")
     stub.__is_stub__ = True
-    stub.warning = lambda message: None
+    stub.warning_log = []
+    stub.warning = stub.warning_log.append
     for name in ("createNode", "selectedNodes", "allNodes", "delete", "root",
                  "getFilename", "message", "formats", "addFormat", "menu",
                  "ProgressTask", "Undo", "executeInMainThreadWithResult"):
@@ -64,10 +65,18 @@ def install():
 
 
 install()
-if MODULE_DIR not in sys.path:
-    sys.path.insert(0, MODULE_DIR)
 
-import db_svg2roto as converter  # noqa: E402  (must follow the stub install)
+# Import the converter under its path-qualified module name. Under normal
+# runs this is just a file import; under mutmut the seam is copied next to
+# the trampolined mutant, and the qualified name is what mutmut's hit keys
+# expect (module __name__ must match the source path).
+import importlib.util  # noqa: E402
+
+_MODULE_PATH = os.path.join(MODULE_DIR, "db_svg2roto.py")
+_spec = importlib.util.spec_from_file_location("DB_SVG2Roto.db_svg2roto", _MODULE_PATH)
+converter = importlib.util.module_from_spec(_spec)
+sys.modules[_spec.name] = converter
+_spec.loader.exec_module(converter)
 
 
 # ---------------------------------------------------------------------------
@@ -141,6 +150,24 @@ def jsonable(value):
 
 def flip_y(x, y):
     return (float(x), 200.0 - float(y))
+
+
+def build_walk(root, options, name, width=100.0, height=100.0):
+    """Run the offline walk for an element tree; returns the descriptor."""
+    viewport = converter._Viewport(
+        converter._viewbox(root), root.get("preserveAspectRatio"),
+        width, height, options.get("fit_mode", "none"),
+        options.get("flip_y", True))
+    progress = converter._Progress("unit", converter._count_shape_elements(root))
+    conv = converter._Conversion(root, viewport,
+                                 options.get("hole_mode", "subtract"),
+                                 options.get("stroke_mode", "outline"),
+                                 progress)
+    descriptor = converter._layer_descriptor(name)
+    root_style = converter._get_computed_style(root, {}, conv.css_rules)
+    converter._walk_element(conv, root, descriptor, converter.IDENTITY_MATRIX,
+                            root_style)
+    return descriptor
 
 
 def assert_matches(test, got, want, tol=1e-9, path="$"):

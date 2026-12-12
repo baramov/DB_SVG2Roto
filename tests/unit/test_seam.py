@@ -28,6 +28,16 @@ class TestSeam(unittest.TestCase):
         seam.reset_warnings()
         self.assertEqual(m.get_warnings(), [])
 
+    def test_warn_emits_prefixed_console_message(self):
+        stub = sys.modules["nuke"]
+        if not getattr(stub, "__is_stub__", False):
+            self.skipTest("real nuke present")
+        seam.reset_warnings()
+        del stub.warning_log[:]
+        m._warn("probe message")
+        self.assertEqual(stub.warning_log, ["DB SVG2Roto: probe message"])
+        seam.reset_warnings()
+
 
 if __name__ == "__main__":
     unittest.main()

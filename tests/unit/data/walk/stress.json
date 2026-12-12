@@ -383,5 +383,11 @@
  ],
  "options": {
   "fit_mode": "none"
- }
+ },
+ "warnings": [
+  "paint servers such as gradients and patterns are not supported; using black",
+  "clipping and masking are not supported; shapes are not clipped",
+  "text is not converted; the element was skipped",
+  "dashed strokes are not supported; the stroke is drawn solid"
+ ]
 }

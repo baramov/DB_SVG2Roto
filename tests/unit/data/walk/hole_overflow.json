@@ -159,5 +159,8 @@
  ],
  "options": {
   "fit_mode": "none"
- }
+ },
+ "warnings": [
+  "Path_1: a hole is not fully inside its outline, so the matte may go negative around it"
+ ]
 }

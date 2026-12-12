@@ -83,5 +83,6 @@
  "options": {
   "fit_mode": "none",
   "node_class": "RotoPaint"
- }
+ },
+ "warnings": []
 }

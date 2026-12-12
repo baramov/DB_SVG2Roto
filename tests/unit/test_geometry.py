@@ -190,6 +190,14 @@ class TestGeometrySemantics(unittest.TestCase):
         self.assertEqual(index, 1)
         self.assertAlmostEqual(distance, 1.0)
 
+    def test_dedupe_boundary_is_exclusive(self):
+        # A point exactly eps away is dropped (strict >), a farther one stays.
+        self.assertEqual(m._dedupe([(0.0, 0.0), (1e-6, 0.0)], 1e-6),
+                         [(0.0, 0.0)])
+        self.assertEqual(m._dedupe([(0.0, 0.0), (2e-6, 0.0)], 1e-6),
+                         [(0.0, 0.0), (2e-6, 0.0)])
+        self.assertEqual(m._dedupe([], 1e-6), [])
+
     def test_band_without_holes_is_a_copy(self):
         self.assertEqual(m._band_contour(SQUARE, []), SQUARE)
         segments = square_segments(SQUARE)
