@@ -93,6 +93,78 @@ def _brace_end(text, start):
 _OPEN_SPLINE_FLAG = 1 << 20
 
 
+def _set_open_flag(out, flags_start, flags_end):
+    """OR the open-spline bit into a curvegroup header flag."""
+    return (out[:flags_start]
+            + str(int(out[flags_start:flags_end]) | _OPEN_SPLINE_FLAG)
+            + out[flags_end:])
+
+
+def _open_curve_flags(out, main_curve):
+    """OR the open-spline bit into the main curve's {f ...} flags."""
+    flag_start = out.find("{f ", main_curve)
+    flag_end = out.find("}", flag_start)
+    if 0 <= flag_start < flag_end:
+        value = int(out[flag_start + len("{f "):flag_end]) | _OPEN_SPLINE_FLAG
+        out = out[:flag_start] + "{f %d" % value + out[flag_end:]
+    return out
+
+
+def _rewrite_point_list(out, main_curve, group_end, open_width):
+    """Rebuild the {px ...} point list with normalised entries.
+
+    An open spline gets the 'px 1' head and a width/falloff block on every
+    centre point; a closed shape keeps the usual head and plain entries.
+    """
+    points = out.find("{p", main_curve)
+    if points < 0 or points >= group_end:
+        return out
+    points_end = _brace_end(out, points)
+    entries = []
+    for position, entry in enumerate(
+            _INNERMOST_BRACES.findall(out[points:points_end])):
+        values = entry.split()
+        if len(values) < 2:
+            continue
+        if open_width is not None and position % 3 == 1:
+            # centre point, carrying its own width and falloff
+            entries.append("      {{a osw {{1 1}} osf {{1 0}}}  %s %s}"
+                           % (values[0], values[1]))
+        else:
+            entries.append("      {%s %s}" % (values[0], values[1]))
+    if not entries:
+        return out
+    head = "{px 1" if open_width is not None else "{px x41880000"
+    return out[:points] + head + "\n" + "\n".join(entries) + "}" + out[points_end:]
+
+
+def _patch_shape_attributes(out, group, group_end, open_width):
+    """Add the open-spline end types and half-width to the shape attributes.
+
+    The attributes come after the shape transform; searching from the
+    curvegroup start would hit the per-point osw block inside {px.
+    """
+    transform = out.find("{tx ", group)
+    attribute_start = out.find("{a ", transform) if transform >= 0 else -1
+    if not (0 <= attribute_start < group_end):
+        return out
+    attribute_end = _brace_end(out, attribute_start)
+    attribute = out[attribute_start:attribute_end]
+    attribute = attribute.replace("{a ", "{a osbe 0 osee 0 ", 1)
+    attribute = re.sub(r"osw [^ }\n]+", "osw %.6g" % (open_width * 0.5),
+                       attribute, count=1)
+    return out[:attribute_start] + attribute + out[attribute_end:]
+
+
+def _collapse_feather(out, main_curve, group_end):
+    """Replace the empty feather curve with 'idem' (feather = outline)."""
+    feather_curve = out.find("{cc", main_curve + 3) if main_curve >= 0 else -1
+    if 0 <= feather_curve < group_end:
+        feather_end = _brace_end(out, feather_curve)
+        out = out[:feather_curve].rstrip() + " idem" + out[feather_end:]
+    return out
+
+
 def _rewrite_curves(text, open_shapes=None):
     """Rewrite the serialised curves knob before it is handed to the node.
 
@@ -115,66 +187,27 @@ def _rewrite_curves(text, open_shapes=None):
         name_end = out.index(" ", name_start)
         flags_start = name_end + 1
         flags_end = out.index(" ", flags_start)
-        name = out[name_start:name_end]
-        open_width = open_shapes.get(name)
+        open_width = open_shapes.get(out[name_start:name_end])
 
         if open_width is not None:
-            out = (out[:flags_start]
-                   + str(int(out[flags_start:flags_end]) | _OPEN_SPLINE_FLAG)
-                   + out[flags_end:])
+            out = _set_open_flag(out, flags_start, flags_end)
 
         group_end = _brace_end(out, group)
         main_curve = out.find("{cc", group)
 
         if main_curve >= 0 and open_width is not None:
-            flag_start = out.find("{f ", main_curve)
-            flag_end = out.find("}", flag_start)
-            if 0 <= flag_start < flag_end:
-                value = int(out[flag_start + len("{f "):flag_end]) | _OPEN_SPLINE_FLAG
-                out = out[:flag_start] + "{f %d" % value + out[flag_end:]
-                group_end = _brace_end(out, group)
+            out = _open_curve_flags(out, main_curve)
+            group_end = _brace_end(out, group)
 
         if main_curve >= 0:
-            points = out.find("{p", main_curve)
-            if points >= 0 and points < group_end:
-                points_end = _brace_end(out, points)
-                entries = []
-                for position, entry in enumerate(
-                        _INNERMOST_BRACES.findall(out[points:points_end])):
-                    values = entry.split()
-                    if len(values) < 2:
-                        continue
-                    if open_width is not None and position % 3 == 1:
-                        # centre point, carrying its own width and falloff
-                        entries.append("      {{a osw {{1 1}} osf {{1 0}}}  %s %s}"
-                                       % (values[0], values[1]))
-                    else:
-                        entries.append("      {%s %s}" % (values[0], values[1]))
-                if entries:
-                    head = "{px 1" if open_width is not None else "{px x41880000"
-                    out = (out[:points] + head + "\n" + "\n".join(entries) + "}"
-                           + out[points_end:])
-                    group_end = _brace_end(out, group)
+            out = _rewrite_point_list(out, main_curve, group_end, open_width)
+            group_end = _brace_end(out, group)
 
         if open_width is not None:
-            # the shape attributes come after its transform; searching from the
-            # curvegroup start would hit the per point osw block inside {px
-            transform = out.find("{tx ", group)
-            attribute_start = out.find("{a ", transform) if transform >= 0 else -1
-            if 0 <= attribute_start < group_end:
-                attribute_end = _brace_end(out, attribute_start)
-                attribute = out[attribute_start:attribute_end]
-                attribute = attribute.replace("{a ", "{a osbe 0 osee 0 ", 1)
-                attribute = re.sub(r"osw [^ }\n]+", "osw %.6g" % (open_width * 0.5),
-                                   attribute, count=1)
-                out = out[:attribute_start] + attribute + out[attribute_end:]
-                group_end = _brace_end(out, group)
+            out = _patch_shape_attributes(out, group, group_end, open_width)
+            group_end = _brace_end(out, group)
 
-        feather_curve = out.find("{cc", main_curve + 3) if main_curve >= 0 else -1
-        if 0 <= feather_curve < group_end:
-            feather_end = _brace_end(out, feather_curve)
-            out = out[:feather_curve].rstrip() + " idem" + out[feather_end:]
-
+        out = _collapse_feather(out, main_curve, group_end)
         search = _brace_end(out, group)
     return out
 
@@ -607,6 +640,54 @@ def _mat_scale_avg(m):
     return (sx + sy) * 0.5
 
 
+def _transform_matrix(args):
+    if len(args) >= 6:
+        return tuple(args[:6])
+    return IDENTITY_MATRIX
+
+
+def _translate_matrix(args):
+    tx = args[0]
+    ty = args[1] if len(args) > 1 else 0.0
+    return (1.0, 0.0, 0.0, 1.0, tx, ty)
+
+
+def _scale_matrix(args):
+    sx = args[0]
+    sy = args[1] if len(args) > 1 else sx
+    return (sx, 0.0, 0.0, sy, 0.0, 0.0)
+
+
+def _rotate_matrix(args):
+    ang = math.radians(args[0])
+    cos_a, sin_a = math.cos(ang), math.sin(ang)
+    rot = (cos_a, sin_a, -sin_a, cos_a, 0.0, 0.0)
+    if len(args) >= 3:
+        cx, cy = args[1], args[2]
+        t1 = (1.0, 0.0, 0.0, 1.0, cx, cy)
+        t2 = (1.0, 0.0, 0.0, 1.0, -cx, -cy)
+        return _mat_mul(_mat_mul(t1, rot), t2)
+    return rot
+
+
+def _skewx_matrix(args):
+    return (1.0, 0.0, math.tan(math.radians(args[0])), 1.0, 0.0, 0.0)
+
+
+def _skewy_matrix(args):
+    return (1.0, math.tan(math.radians(args[0])), 0.0, 1.0, 0.0, 0.0)
+
+
+_TRANSFORM_BUILDERS = {
+    "matrix": _transform_matrix,
+    "translate": _translate_matrix,
+    "scale": _scale_matrix,
+    "rotate": _rotate_matrix,
+    "skewx": _skewx_matrix,
+    "skewy": _skewy_matrix,
+}
+
+
 def _parse_transform(tf_str):
     """Parse transform='translate(...) rotate(...) scale(...) matrix(...)'."""
     if not tf_str:
@@ -616,33 +697,8 @@ def _parse_transform(tf_str):
         args = _numbers(args_str)
         if not args:
             continue
-        f = func.lower()
-        cur = IDENTITY_MATRIX
-        if f == "matrix" and len(args) >= 6:
-            cur = tuple(args[:6])
-        elif f == "translate":
-            tx = args[0]
-            ty = args[1] if len(args) > 1 else 0.0
-            cur = (1.0, 0.0, 0.0, 1.0, tx, ty)
-        elif f == "scale":
-            sx = args[0]
-            sy = args[1] if len(args) > 1 else sx
-            cur = (sx, 0.0, 0.0, sy, 0.0, 0.0)
-        elif f == "rotate":
-            ang = math.radians(args[0])
-            cos_a, sin_a = math.cos(ang), math.sin(ang)
-            rot = (cos_a, sin_a, -sin_a, cos_a, 0.0, 0.0)
-            if len(args) >= 3:
-                cx, cy = args[1], args[2]
-                t1 = (1.0, 0.0, 0.0, 1.0, cx, cy)
-                t2 = (1.0, 0.0, 0.0, 1.0, -cx, -cy)
-                cur = _mat_mul(_mat_mul(t1, rot), t2)
-            else:
-                cur = rot
-        elif f == "skewx":
-            cur = (1.0, 0.0, math.tan(math.radians(args[0])), 1.0, 0.0, 0.0)
-        elif f == "skewy":
-            cur = (1.0, math.tan(math.radians(args[0])), 0.0, 1.0, 0.0, 0.0)
+        builder = _TRANSFORM_BUILDERS.get(func.lower())
+        cur = builder(args) if builder is not None else IDENTITY_MATRIX
         mat = _mat_mul(mat, cur)
     return mat
 
@@ -710,22 +766,16 @@ def _paint_values(style, reference_width, matrix):
     }
 
 
-def _get_computed_style(elem, parent_style, css_rules):
-    """Build the effective style of an element.
-
-    Precedence, lowest first: inherited values, presentation attributes, CSS
-    rules by specificity (tag, then class, then id) and finally the inline
-    style attribute. Presentation attributes are ordinary author level
-    declarations, so a rule from a <style> block has to beat them.
-    """
+def _inherited_style(parent_style):
+    """The inherited properties, with opacity reset (it does not inherit)."""
     style = dict((name, value) for name, value in parent_style.items()
                  if name in INHERITED_PROPERTIES)
     style["opacity"] = "1.0"
+    return style
 
-    for name, value in elem.attrib.items():
-        if name != "style":
-            style[name] = value
 
+def _apply_css_rules(style, elem, css_rules):
+    """Author-level cascade by specificity: tag, then class, then id."""
     tag_name = _local_tag(elem)
     if tag_name in css_rules:
         style.update(css_rules[tag_name])
@@ -740,6 +790,23 @@ def _get_computed_style(elem, parent_style, css_rules):
         rule = css_rules.get("#" + element_id)
         if rule:
             style.update(rule)
+
+
+def _get_computed_style(elem, parent_style, css_rules):
+    """Build the effective style of an element.
+
+    Precedence, lowest first: inherited values, presentation attributes, CSS
+    rules by specificity (tag, then class, then id) and finally the inline
+    style attribute. Presentation attributes are ordinary author level
+    declarations, so a rule from a <style> block has to beat them.
+    """
+    style = _inherited_style(parent_style)
+
+    for name, value in elem.attrib.items():
+        if name != "style":
+            style[name] = value
+
+    _apply_css_rules(style, elem, css_rules)
 
     inline_style = elem.get("style")
     if inline_style:
@@ -1340,6 +1407,19 @@ def _signed_area(points):
     return total * 0.5
 
 
+def _contour_depth_winding(polygons, directions, index):
+    """How many contours contain this one, and the summed winding."""
+    depth = 0
+    winding = directions[index]
+    for other, candidate in enumerate(polygons):
+        if other == index or len(candidate) < 3:
+            continue
+        if _point_in_poly(polygons[index][0], candidate):
+            depth += 1
+            winding += directions[other]
+    return depth, winding
+
+
 def _classify_contours(polygons, fill_rule):
     """Return [(is_hole, depth)] for the contours of one compound path.
 
@@ -1354,14 +1434,7 @@ def _classify_contours(polygons, fill_rule):
         if len(polygon) < 3:
             classification.append((False, 0))
             continue
-        depth = 0
-        winding = directions[index]
-        for other, candidate in enumerate(polygons):
-            if other == index or len(candidate) < 3:
-                continue
-            if _point_in_poly(polygon[0], candidate):
-                depth += 1
-                winding += directions[other]
+        depth, winding = _contour_depth_winding(polygons, directions, index)
         filled = (depth % 2 == 0) if fill_rule == "evenodd" else (winding != 0)
         classification.append((not filled, depth))
     return classification
@@ -1374,22 +1447,32 @@ def _bounds(points):
     return (min(xs), min(ys), max(xs), max(ys))
 
 
+def _bounds_inside(inner, outer):
+    """True when the inner bounds lie entirely within the outer bounds."""
+    left, bottom, right, top = inner
+    x0, y0, x1, y1 = outer
+    return left >= x0 and bottom >= y0 and right <= x1 and top <= y1
+
+
 def _holes_overflow(contours, classification):
     """True when a hole is not contained by the bounds of a painted contour.
 
     A hole is subtracted with the "minus" blend mode, which goes negative
     outside the contour it subtracts from, so this case is worth a warning.
     """
-    painted = [_bounds(contour) for contour, (is_hole, _) in zip(contours, classification)
-               if not is_hole and contour]
+    painted = []
+    holes = []
+    for contour, (is_hole, _) in zip(contours, classification):
+        if not contour:
+            continue
+        if is_hole:
+            holes.append(_bounds(contour))
+        else:
+            painted.append(_bounds(contour))
     if not painted:
         return False
-    for contour, (is_hole, _) in zip(contours, classification):
-        if not is_hole or not contour:
-            continue
-        left, bottom, right, top = _bounds(contour)
-        if not any(left >= x0 and bottom >= y0 and right <= x1 and top <= y1
-                   for x0, y0, x1, y1 in painted):
+    for hole in holes:
+        if not any(_bounds_inside(hole, outer) for outer in painted):
             return True
     return False
 
@@ -1491,6 +1574,27 @@ def _choose_bridge(outer_points, hole_points, obstacles, worth_trying=8):
     return outer_index, hole_index
 
 
+def _prepare_holes(outer, holes, obstacles):
+    """Rotate each hole to its bridge vertex and sort by the outer slot."""
+    prepared = []
+    for hole in holes:
+        if len(hole) < 3:
+            continue
+        slot, best = _choose_bridge(outer, hole, obstacles)
+        prepared.append((slot, _rotate(hole, best)))
+    prepared.sort(key=lambda item: item[0])
+    return prepared
+
+
+def _hole_traversal(hole, outer_positive):
+    """Walk the hole so its winding cancels the outer ring's."""
+    if outer_positive == (_signed_area(hole) > 0):
+        # Same direction as the outer ring, so flip it to cancel.
+        return list(reversed(hole))
+    # Already opposite, just close it.
+    return list(hole) + [hole[0]]
+
+
 def _band_contour(outer, holes, obstacles=None):
     """Build one polygon ring that encloses a region with holes cut out.
 
@@ -1506,13 +1610,7 @@ def _band_contour(outer, holes, obstacles=None):
         obstacles = [outer] + [hole for hole in holes if len(hole) >= 3]
 
     outer_positive = _signed_area(outer) > 0
-    prepared = []
-    for hole in holes:
-        if len(hole) < 3:
-            continue
-        slot, best = _choose_bridge(outer, hole, obstacles)
-        prepared.append((slot, _rotate(hole, best)))
-    prepared.sort(key=lambda item: item[0])
+    prepared = _prepare_holes(outer, holes, obstacles)
 
     ring = []
     index = 0
@@ -1521,17 +1619,10 @@ def _band_contour(outer, holes, obstacles=None):
         while index < len(prepared) and prepared[index][0] == slot:
             _, hole = prepared[index]
             index += 1
-            if outer_positive == (_signed_area(hole) > 0):
-                # Same direction as the outer ring, so flip it to cancel.
-                traversed = list(reversed(hole))
-            else:
-                # Already opposite, just close it.
-                traversed = list(hole) + [hole[0]]
             ring.append(hole[0])
-            ring.extend(traversed)
+            ring.extend(_hole_traversal(hole, outer_positive))
 
-    cleaned = _dedupe(ring, 1e-6)
-    return cleaned
+    return _dedupe(ring, 1e-6)
 
 
 def _reverse_segments(segments):
@@ -1594,50 +1685,36 @@ def _closest_on_contour(outer, point):
     return best
 
 
-def _band_segments(outer, holes, obstacles=None):
-    """Build one closed contour with holes, keeping the curve handles.
+def _band_anchor(outer, hole, obstacles):
+    """Where the cut leaves the outer contour: (index, t, hole anchor point).
 
-    Same idea as _band_contour but for segments, so the result stays a Bezier
-    shape instead of a polygon. Each hole is a (segments, flip) pair: flip is
-    True when the hole runs in the same direction as the outer ring and has to
-    be reversed for the windings to cancel.
-
-    The cut to a hole leaves the outer contour at the closest point on it, not
-    just at a vertex, and the segment is split there. A short cut stays inside
-    the filled band, where it leaves no visible line; a long one can cross
-    another hole and show up as a one pixel seam.
+    The closest point on the contour wins, so the cut stays short. When it
+    would cross another contour, fall back to a vertex-to-vertex bridge,
+    which is guaranteed not to cross.
     """
-    if not holes:
-        return list(outer)
+    candidates = [segment.start for segment in hole]
+    best = None
+    for candidate in candidates:
+        found = _closest_on_contour(outer, candidate)
+        if best is None or found[2] < best[2]:
+            best = found + (candidate,)
+    index, t, _, anchor_hole_point = best
 
-    if obstacles is None:
-        obstacles = [segment.start for segment in outer]
+    source = outer[index].point(t)
+    if not _bridge_is_clear(source, anchor_hole_point, obstacles):
+        index, best_index = _choose_bridge(
+            [segment.start for segment in outer], candidates, obstacles)
+        t = 0.0
+        anchor_hole_point = candidates[best_index]
+    return index, t, anchor_hole_point
 
-    placed = []
-    for hole, flip in holes:
-        if len(hole) < 2:
-            continue
-        candidates = [segment.start for segment in hole]
-        best = None
-        for candidate in candidates:
-            found = _closest_on_contour(outer, candidate)
-            if best is None or found[2] < best[2]:
-                best = found + (candidate,)
-        index, t, _, anchor_hole_point = best
 
-        source = outer[index].point(t)
-        if not _bridge_is_clear(source, anchor_hole_point, obstacles):
-            # Fall back to vertex to vertex, which is guaranteed not to cross.
-            index, best_index = _choose_bridge(
-                [segment.start for segment in outer], candidates, obstacles)
-            t = 0.0
-            anchor_hole_point = candidates[best_index]
+def _insert_holes(outer, placed):
+    """Walk the outer contour, splicing each hole in at its anchor.
 
-        best_hole, _ = _nearest_index([segment.start for segment in hole], anchor_hole_point)
-        placed.append((index, t, _rotate(hole, best_hole), flip))
-
-    placed.sort(key=lambda item: (item[0], item[1]))
-
+    The outer segment is split at the anchor parameter; the cut runs to the
+    hole, around it, and back to the same point, so it cancels itself.
+    """
     segments = []
     index = 0
     for slot, segment in enumerate(outer):
@@ -1657,6 +1734,40 @@ def _band_segments(outer, holes, obstacles=None):
         if cursor < 1.0 - 1e-9:
             segments.append(_subsegment(segment, cursor, 1.0))
     return segments
+
+
+def _band_segments(outer, holes, obstacles=None):
+    """Build one closed contour with holes, keeping the curve handles.
+
+    Same idea as _band_contour but for segments, so the result stays a Bezier
+    shape instead of a polygon. Each hole is a (segments, flip) pair: flip is
+    True when the hole runs in the same direction as the outer ring and has to
+    be reversed for the windings to cancel.
+
+    The cut to a hole leaves the outer contour at the closest point on it, not
+    just at a vertex, and the segment is split there. A short cut stays inside
+    the filled band, where it leaves no visible line; a long one can cross
+    another hole and show up as a one pixel seam.
+    """
+    if not holes:
+        return list(outer)
+
+    if obstacles is None:
+        # NOTE: broken default (points, not polygons), pinned by the unit
+        # suite; production always passes explicit obstacles. Fixing it is a
+        # separate behaviour change.
+        obstacles = [segment.start for segment in outer]
+
+    placed = []
+    for hole, flip in holes:
+        if len(hole) < 2:
+            continue
+        index, t, anchor_hole_point = _band_anchor(outer, hole, obstacles)
+        best_hole, _ = _nearest_index([segment.start for segment in hole], anchor_hole_point)
+        placed.append((index, t, _rotate(hole, best_hole), flip))
+
+    placed.sort(key=lambda item: (item[0], item[1]))
+    return _insert_holes(outer, placed)
 
 
 def _is_straight(segment):
@@ -1703,51 +1814,65 @@ def _sample_subpath_points(segments, is_closed, max_step=8.0,
     return clean_pts
 
 
-def _offset_polyline(pts, half_w, is_closed, linejoin="miter", miter_limit=4.0):
-    n = len(pts)
-    if n < 2:
-        return [], []
+def _miter_offset(n1, n2, half_w, linejoin, miter_limit):
+    """Offset vector at a vertex: the miter bisector, clamped by the limit.
 
-    seg_normals = []
+    Round and bevel joins fall back to the plain half-width, which leaves a
+    flat corner (approximation documented in the README).
+    """
+    bx, by = n1[0] + n2[0], n1[1] + n2[1]
+    blen = math.hypot(bx, by)
+    if blen < 1e-6:
+        bx, by = n2
+        scale = half_w
+    else:
+        bx /= blen
+        by /= blen
+        dot = bx * n2[0] + by * n2[1]
+        scale = half_w / max(dot, 0.1)
+        if linejoin != "miter" or abs(scale) > half_w * miter_limit:
+            scale = half_w
+    return bx * scale, by * scale
+
+
+def _segment_normals(pts, is_closed):
+    """Unit left normal of every edge, plus the edge count."""
+    n = len(pts)
     seg_count = n if is_closed else n - 1
+    normals = []
     for i in range(seg_count):
         x1, y1 = pts[i]
         x2, y2 = pts[(i + 1) % n]
         dx, dy = x2 - x1, y2 - y1
         length = math.hypot(dx, dy)
         if length < 1e-6:
-            seg_normals.append((0.0, 0.0))
+            normals.append((0.0, 0.0))
         else:
-            seg_normals.append((-dy / length, dx / length))
+            normals.append((-dy / length, dx / length))
+    return normals, seg_count
+
+
+def _offset_polyline(pts, half_w, is_closed, linejoin="miter", miter_limit=4.0):
+    n = len(pts)
+    if n < 2:
+        return [], []
+
+    seg_normals, seg_count = _segment_normals(pts, is_closed)
 
     left_pts, right_pts = [], []
     for i in range(n):
         x, y = pts[i]
-        if not is_closed and i == 0:
-            nx, ny = seg_normals[0]
-            left_pts.append((x + nx * half_w, y + ny * half_w))
-            right_pts.append((x - nx * half_w, y - ny * half_w))
-        elif not is_closed and i == n - 1:
-            nx, ny = seg_normals[-1]
+        if not is_closed and (i == 0 or i == n - 1):
+            # Open ends offset along the single adjacent edge normal.
+            nx, ny = seg_normals[0] if i == 0 else seg_normals[-1]
             left_pts.append((x + nx * half_w, y + ny * half_w))
             right_pts.append((x - nx * half_w, y - ny * half_w))
         else:
             n1 = seg_normals[(i - 1) % seg_count]
             n2 = seg_normals[i % seg_count]
-            bx, by = n1[0] + n2[0], n1[1] + n2[1]
-            blen = math.hypot(bx, by)
-            if blen < 1e-6:
-                bx, by = n2
-                scale = half_w
-            else:
-                bx /= blen
-                by /= blen
-                dot = bx * n2[0] + by * n2[1]
-                scale = half_w / max(dot, 0.1)
-                if linejoin != "miter" or abs(scale) > half_w * miter_limit:
-                    scale = half_w
-            left_pts.append((x + bx * scale, y + by * scale))
-            right_pts.append((x - bx * scale, y - by * scale))
+            bx, by = _miter_offset(n1, n2, half_w, linejoin, miter_limit)
+            left_pts.append((x + bx, y + by))
+            right_pts.append((x - bx, y - by))
 
     return left_pts, right_pts
 
