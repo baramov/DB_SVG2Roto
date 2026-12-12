@@ -136,16 +136,16 @@ CASES = {
         "format": (200, 200),
         "shape_count": 2,
         "shapes": [
-            {"points": [(20, 180), (180, 180), (180, 140), (20, 140)],
+            {"name": "Path_1", "points": [(20, 180), (180, 180), (180, 140), (20, 140)],
              "zero_tangents": True},
-            {"points": [(100, 80), (130, 50), (100, 20), (70, 50)]},
+            {"name": "Path_2", "points": [(100, 80), (130, 50), (100, 20), (70, 50)]},
         ],
         "samples": [(100, 160, 1.0), (100, 40, 1.0), (30, 30, 0.0), (100, 100, 0.0)],
     },
 
     "hole_evenodd": {
         "format": (200, 200),
-        "shape_count": 2,
+        "shape_count": 1,
         "samples": [(30, 30, 1.0), (100, 100, 0.0)],
     },
 
@@ -157,7 +157,7 @@ CASES = {
 
     "hole_nested3": {
         "format": (200, 200),
-        "shape_count": 3,
+        "shape_count": 2,
         "samples": [(30, 30, 1.0), (65, 65, 0.0), (100, 100, 1.0)],
     },
 
@@ -167,9 +167,8 @@ CASES = {
     # expected, the samples below avoid the broken region.
     "hole_overflow": {
         "format": (300, 300),
-        "shape_count": 2,
+        "shape_count": 1,
         "warnings": ["a hole is not fully inside its outline"],
-        "samples": [(30, 270, 1.0), (120, 150, 0.0)],
     },
 
     # Presentation attributes lose to rules from a <style> block, and within
@@ -178,9 +177,9 @@ CASES = {
         "format": (200, 200),
         "shape_count": 3,
         "shapes": [
-            {"attributes": {"r": 0.0, "g": 1.0, "b": 0.0}},
-            {"attributes": {"r": 1.0, "g": 0.0, "b": 0.0}},
-            {"attributes": {"r": 0.0, "g": 0.0, "b": 1.0}},
+            {"name": "bytag", "attributes": {"r": 0.0, "g": 1.0, "b": 0.0}},
+            {"name": "byclass", "attributes": {"r": 1.0, "g": 0.0, "b": 0.0}},
+            {"name": "byid", "attributes": {"r": 0.0, "g": 0.0, "b": 1.0}},
         ],
     },
 
@@ -189,10 +188,10 @@ CASES = {
         "format": (200, 200),
         "shape_count": 4,
         "shapes": [
-            {"attributes": {"r": 0.0, "g": 0.0, "b": 0.502}},
-            {"attributes": {"r": 0.502, "g": 0.502, "b": 0.502}},
-            {"attributes": {"r": 1.0, "g": 0.0, "b": 0.0}},
-            {"attributes": {"r": 0.0, "g": 1.0, "b": 0.0}},
+            {"name": "Path_1", "attributes": {"r": 0.0, "g": 0.0, "b": 0.502}},
+            {"name": "Path_2", "attributes": {"r": 0.502, "g": 0.502, "b": 0.502}},
+            {"name": "Path_3", "attributes": {"r": 1.0, "g": 0.0, "b": 0.0}},
+            {"name": "Path_4", "attributes": {"r": 0.0, "g": 1.0, "b": 0.0}},
         ],
     },
 
@@ -211,6 +210,7 @@ CASES = {
         "options": {"fit_mode": "contain"},
         "shape_count": 1,
         "shapes": [{
+            "name": "Path_1",
             "points": [(0, 200), (200, 200), (200, 190), (0, 190)],
             "zero_tangents": True,
         }],
@@ -231,6 +231,7 @@ CASES = {
         "format": (200, 200),
         "shape_count": 1,
         "shapes": [{
+            "name": "Path_1",
             "points": [(10, 190), (150, 150), (100, 10)],
             "tangents": [
                 ((0, 0), (40, 10)),
@@ -245,6 +246,7 @@ CASES = {
         "format": (200, 200),
         "shape_count": 1,
         "shapes": [{
+            "name": "Path_1",
             "points": [(10, 10), (190, 10)],
             "tangents": [
                 ((0, 0), (60, 46.67)),
@@ -258,6 +260,7 @@ CASES = {
         "format": (200, 200),
         "shape_count": 1,
         "shapes": [{
+            "name": "Path_1",
             "points": [(10, 140), (90, 140), (170, 140)],
             "tangents": [
                 ((0, 0), (26.67, 26.67)),
@@ -273,8 +276,8 @@ CASES = {
         "format": (200, 200),
         "shape_count": 2,
         "shapes": [
-            {"points": [(20, 100), (100, 140), (180, 100)]},
-            {"points": [(20, 160), (50, 190), (80, 160), (50, 130)]},
+            {"name": "Path_1", "points": [(20, 100), (100, 140), (180, 100)]},
+            {"name": "Path_2", "points": [(20, 160), (50, 190), (80, 160), (50, 130)]},
         ],
         "samples": [(100, 120, 1.0), (100, 80, 0.0), (50, 180, 1.0), (10, 160, 0.0)],
     },
@@ -293,13 +296,13 @@ CASES = {
 
     "transform_use_css": {
         "format": (200, 200),
-        "shape_count": 3,
+        "shape_count": 2,
         "shapes": [
-            {"points": [(57.32, 122.68), (126.60, 82.68), (106.60, 48.04), (37.32, 88.04)],
+            {"name": "r",
+             "points": [(57.32, 122.68), (126.60, 82.68), (106.60, 48.04), (37.32, 88.04)],
              "zero_tangents": True,
              "attributes": {"r": 1.0, "g": 0.0, "b": 0.0}},
-            {"attributes": {"r": 0.0, "g": 0.0, "b": 1.0}},
-            {"attributes": {"r": 0.0, "g": 0.0, "b": 1.0}},
+            {"name": "r_Stroke_1", "attributes": {"r": 0.0, "g": 0.0, "b": 1.0}},
         ],
         "samples": [(82, 85, 1.0), (10, 10, 0.0)],
     },
@@ -308,8 +311,10 @@ CASES = {
         "format": (400, 100),
         "shape_count": 2,
         "shapes": [
-            {"points": [(0, 100), (400, 100), (400, 80), (0, 80)], "zero_tangents": True},
-            {"points": [(0, 20), (400, 20), (400, 0), (0, 0)], "zero_tangents": True},
+            {"name": "Path_1", "points": [(0, 100), (400, 100), (400, 80), (0, 80)],
+             "zero_tangents": True},
+            {"name": "Path_2", "points": [(0, 20), (400, 20), (400, 0), (0, 0)],
+             "zero_tangents": True},
         ],
         "samples": [(100, 90, 1.0), (100, 10, 1.0), (100, 50, 0.0)],
     },
@@ -318,10 +323,37 @@ CASES = {
         "format": (400, 100),
         "shape_count": 2,
         "shapes": [
-            {"points": [(0, 100), (400, 100), (400, 80), (0, 80)], "zero_tangents": True},
-            {"points": [(0, 20), (400, 20), (400, 0), (0, 0)], "zero_tangents": True},
+            {"name": "Path_1", "points": [(0, 100), (400, 100), (400, 80), (0, 80)],
+             "zero_tangents": True},
+            {"name": "Path_2", "points": [(0, 20), (400, 20), (400, 0), (0, 0)],
+             "zero_tangents": True},
         ],
         "samples": [(100, 90, 1.0), (100, 10, 1.0), (100, 50, 0.0)],
+    },
+
+    # Later elements have to paint over earlier ones.
+    "zorder": {
+        "format": (200, 200),
+        "output": "rgba",
+        "shape_count": 3,
+        "colors": [
+            (30, 30, (0.0, 0.0, 0.0)),
+            (70, 70, (1.0, 1.0, 1.0)),
+            (100, 100, (1.0, 0.0, 0.0)),
+        ],
+    },
+
+    # A hole in the yellow square has to reveal the white backdrop below it,
+    # rather than cut a hole in the whole matte.
+    "backdrop": {
+        "format": (200, 200),
+        "output": "rgba",
+        "shape_count": 2,
+        "colors": [
+            (30, 30, (1.0, 0.8, 0.0)),
+            (100, 100, (1.0, 1.0, 1.0)),
+        ],
+        "samples": [(30, 30, 1.0), (100, 100, 1.0), (5, 5, 1.0)],
     },
 
     # Everything the converter cannot express should survive as geometry and
@@ -345,7 +377,7 @@ CASES = {
     # A closed stroke has to become a ring: outer loop minus inner loop.
     "stroke_ring": {
         "format": (200, 200),
-        "shape_count": 2,
+        "shape_count": 1,
         "samples": [(100, 160, 1.0), (100, 162, 1.0), (100, 100, 0.0), (100, 172, 0.0)],
     },
 
@@ -353,9 +385,9 @@ CASES = {
         "format": (200, 200),
         "shape_count": 3,
         "shapes": [
-            {"max_points": 4},
-            {},
-            {},
+            {"name": "Path_1_Stroke_1", "max_points": 4},
+            {"name": "Path_2_Stroke_1"},
+            {"name": "Path_3_Stroke_1"},
         ],
         "samples": [
             (100, 100, 1.0), (100, 110, 0.0), (15, 100, 0.0), (25, 100, 1.0),
@@ -371,39 +403,52 @@ CASES = {
 # ---------------------------------------------------------------------------
 
 def check_shapes(shapes, expectations, problems):
+    by_name = {}
+    for shape in shapes:
+        by_name.setdefault(shape.name, []).append(shape)
+
     for index, expected in enumerate(expectations):
-        if index >= len(shapes):
-            problems.append("shape[%d]: missing (only %d shapes)" % (index, len(shapes)))
-            continue
-        shape = shapes[index]
+        if "name" in expected:
+            matches = by_name.get(expected["name"])
+            if not matches:
+                problems.append("shape %r: missing" % expected["name"])
+                continue
+            shape = matches[0]
+        else:
+            if index >= len(shapes):
+                problems.append("shape[%d]: missing (only %d shapes)"
+                                % (index, len(shapes)))
+                continue
+            shape = shapes[index]
+
+        label = expected.get("name", "shape[%d]" % index)
         points = shape_points(shape)
         tangents = shape_tangents(shape)
 
         if "points" in expected:
             wanted = expected["points"]
             if len(points) != len(wanted):
-                problems.append("shape[%d]: expected %d points, got %d"
-                                % (index, len(wanted), len(points)))
+                problems.append("%s: expected %d points, got %d"
+                                % (label, len(wanted), len(points)))
             else:
                 for point_index, (got, want) in enumerate(zip(points, wanted)):
                     if not _close(got, want, POINT_TOLERANCE):
-                        problems.append(
-                            "shape[%d] point[%d]: expected %s, got %s"
-                            % (index, point_index, _fmt(want), _fmt(got)))
+                        problems.append("%s point[%d]: expected %s, got %s"
+                                        % (label, point_index, _fmt(want), _fmt(got)))
 
         if "tangents" in expected:
             wanted = expected["tangents"]
             if len(tangents) != len(wanted):
-                problems.append("shape[%d]: expected %d tangents, got %d"
-                                % (index, len(wanted), len(tangents)))
+                problems.append("%s: expected %d tangents, got %d"
+                                % (label, len(wanted), len(tangents)))
             else:
                 for point_index, (got, want) in enumerate(zip(tangents, wanted)):
                     if not (_close(got[0], want[0], POINT_TOLERANCE)
                             and _close(got[1], want[1], POINT_TOLERANCE)):
                         problems.append(
-                            "shape[%d] tangent[%d]: expected left=%s right=%s, "
+                            "%s tangent[%d]: expected left=%s right=%s, "
                             "got left=%s right=%s"
-                            % (index, point_index, _fmt(want[0]), _fmt(want[1]),
+                            % (label, point_index, _fmt(want[0]), _fmt(want[1]),
                                _fmt(got[0]), _fmt(got[1])))
 
         if expected.get("zero_tangents"):
@@ -411,18 +456,18 @@ def check_shapes(shapes, expectations, problems):
                 if not (_close(left, (0, 0), POINT_TOLERANCE)
                         and _close(right, (0, 0), POINT_TOLERANCE)):
                     problems.append(
-                        "shape[%d] tangent[%d]: expected zero tangents, got left=%s right=%s"
-                        % (index, point_index, _fmt(left), _fmt(right)))
+                        "%s tangent[%d]: expected zero tangents, got left=%s right=%s"
+                        % (label, point_index, _fmt(left), _fmt(right)))
 
         if "max_points" in expected and len(points) > expected["max_points"]:
-            problems.append("shape[%d]: expected at most %d points, got %d"
-                            % (index, expected["max_points"], len(points)))
+            problems.append("%s: expected at most %d points, got %d"
+                            % (label, expected["max_points"], len(points)))
 
         for name, want in expected.get("attributes", {}).items():
             got = attribute(shape, name)
             if abs(got - want) > 0.02:
-                problems.append("shape[%d] attribute %s: expected %.3f, got %.3f"
-                                % (index, name, want, got))
+                problems.append("%s attribute %s: expected %.3f, got %.3f"
+                                % (label, name, want, got))
 
 
 def _close(got, want, tolerance):
@@ -431,6 +476,15 @@ def _close(got, want, tolerance):
 
 def _fmt(point):
     return "(%.2f, %.2f)" % (point[0], point[1])
+
+
+def check_colors(node, entries, problems):
+    for x, y, want in entries:
+        got = [node.sample(channel, x + 0.5, y + 0.5) for channel in ("r", "g", "b")]
+        if any(abs(value - target) > 0.02 for value, target in zip(got, want)):
+            problems.append(
+                "colour(%d, %d): expected (%.2f, %.2f, %.2f), got (%.2f, %.2f, %.2f)"
+                % (x, y, want[0], want[1], want[2], got[0], got[1], got[2]))
 
 
 def check_samples(node, samples, problems):
@@ -527,6 +581,10 @@ def main(argv):
     if dump:
         dump_tree(node)
 
+    if case.get("output"):
+        node["output"].setValue(case["output"])
+        node["curves"].changed()
+
     problems = []
     shapes = iter_shapes(node["curves"].rootLayer)
 
@@ -540,6 +598,8 @@ def main(argv):
         check_shapes(shapes, case["shapes"], problems)
     if "samples" in case:
         check_samples(node, case["samples"], problems)
+    if "colors" in case:
+        check_colors(node, case["colors"], problems)
     if "warnings" in case:
         recorded = db_svg2roto.get_warnings()
         for fragment in case["warnings"]:

@@ -83,6 +83,17 @@ _UNSUPPORTED_TAGS = {
 }
 
 
+def _prepend(layer, items):
+    """Insert items at the start of a layer, keeping their relative order.
+
+    Nuke composites the last child of a layer first, which means a child list
+    is stored in reverse paint order. Building each element's shapes at the
+    front of its parent is what keeps overlapping elements in document order.
+    """
+    for offset, item in enumerate(items):
+        layer.insert(offset, item)
+
+
 def _count_shape_elements(root):
     return sum(1 for elem in root.iter() if elem.tag.split("}")[-1] in _SHAPE_TAGS)
 
@@ -906,11 +917,6 @@ def _shape_element_to_subpaths(tag_name, attrib, svg_w, svg_h):
 # 2. GEOMETRY FOR HOLES (XOR) AND STROKE OUTLINES
 # ==============================================================================
 
-# Shape blending mode that punches a hole: "minus" (A - B) in the Nuke merge
-# enum. The order shapes are appended in matters just as much as the mode does,
-# because Nuke composites elements from the last one in the list to the first.
-_HOLE_BLEND_MODE = 12.0
-
 def _point_in_poly(pt, poly):
     x, y = pt
     inside = False
@@ -1013,6 +1019,114 @@ def _order_ring(polygons):
     if abs(_signed_area(first)) >= abs(_signed_area(second)):
         return first, second
     return second, first
+
+
+def _rotate_segments(segments, index):
+    """Rotate a closed segment list so it starts at the given segment."""
+    if not segments:
+        return []
+    index = index % len(segments)
+    return list(segments[index:]) + list(segments[:index])
+
+
+def _rotate_points(points, index):
+    """Rotate a closed polygon so it starts at the given point."""
+    if not points:
+        return []
+    index = index % len(points)
+    return list(points[index:]) + list(points[:index])
+
+
+def _nearest_index(points, target):
+    """Index of the point closest to target, plus the squared distance."""
+    best = 0
+    best_distance = None
+    for index, point in enumerate(points):
+        distance = (point[0] - target[0]) ** 2 + (point[1] - target[1]) ** 2
+        if best_distance is None or distance < best_distance:
+            best, best_distance = index, distance
+    return best, best_distance
+
+
+def _band_contour(outer, holes):
+    """Build one polygon ring that encloses a region with holes cut out.
+
+    The ring follows the outer boundary, then walks each hole backwards, which
+    is the usual way to write a polygon with holes as a single contour. The
+    reversed winding cancels inside the hole, so the fill rule leaves it empty
+    and whatever was painted below shows through.
+
+    The hole is entered from its closest point, otherwise the connecting cut
+    can cross another loop and the ring fills incorrectly.
+    """
+    ring = list(outer)
+    if not holes:
+        return ring
+
+    outer_positive = _signed_area(outer) > 0
+    bridge = outer[0]
+    ring.append(bridge)
+    for hole in holes:
+        if len(hole) < 3:
+            continue
+        start, _ = _nearest_index(hole, bridge)
+        hole = _rotate_points(hole, start)
+        if outer_positive == (_signed_area(hole) > 0):
+            # Same direction as the outer ring, so flip it to cancel.
+            traversed = list(reversed(hole))
+        else:
+            # Already opposite, just close it.
+            traversed = list(hole) + [hole[0]]
+        ring.append(hole[0])
+        ring.extend(traversed)
+
+    cleaned = []
+    for point in ring:
+        if not cleaned or math.hypot(point[0] - cleaned[-1][0],
+                                      point[1] - cleaned[-1][1]) > 1e-6:
+            cleaned.append(point)
+    return cleaned
+
+
+def _reverse_segments(segments):
+    """Return the same path walked in the opposite direction."""
+    return [CubicSeg(segment.end, segment.control2, segment.control1, segment.start)
+            for segment in reversed(segments)]
+
+
+def _band_segments(outer, holes):
+    """Build one closed contour with holes, keeping the curve handles.
+
+    Same idea as _band_contour but for segments, so the result stays a Bezier
+    shape instead of a polygon. Each hole is a (segments, flip) pair: flip is
+    True when the hole runs in the same direction as the outer ring and has to
+    be reversed for the windings to cancel.
+    """
+    if not holes:
+        return list(outer)
+
+    # Bridge from the outer vertex closest to the holes, and enter each hole at
+    # its closest vertex, so the connecting cut stays short and does not cross
+    # another loop.
+    targets = [hole[0].start for hole, _ in holes if hole]
+    if targets:
+        centre = (sum(point[0] for point in targets) / len(targets),
+                  sum(point[1] for point in targets) / len(targets))
+        best, _ = _nearest_index([segment.start for segment in outer], centre)
+        outer = _rotate_segments(outer, best)
+
+    start = outer[0].start
+    segments = list(outer)
+    for hole, flip in holes:
+        if len(hole) < 2:
+            continue
+        best, _ = _nearest_index([segment.start for segment in hole], start)
+        hole = _rotate_segments(hole, best)
+        hole_start = hole[0].start
+        segments.append(CubicSeg.from_line(start, hole_start))
+        segments.extend(_reverse_segments(hole) if flip else hole)
+        segments.append(CubicSeg.from_line(hole_start, start))
+    return segments
 
 
 def _is_straight(segment):
@@ -1241,10 +1355,6 @@ def svg_to_nuke_roto(svg_path=None, node_class="Roto", fit_mode="none",
     curves_knob = node["curves"]
     root_layer = curves_knob.rootLayer
 
-    base_layer = rp.Layer(curves_knob)
-    base_layer.name = os.path.basename(svg_path)
-    root_layer.append(base_layer)
-
     progress = _Progress("DB SVG2Roto", _count_shape_elements(root))
 
     counter = [1]
@@ -1253,26 +1363,6 @@ def svg_to_nuke_roto(svg_path=None, node_class="Roto", fit_mode="none",
         name = "%s_%d" % (prefix, counter[0])
         counter[0] += 1
         return name
-
-    def make_shape(points, name, color_rgb, opacity, blend_mode=0.0):
-        """Create a closed shape from [(center, left tangent, right tangent)]."""
-        shape = rp.Shape(curves_knob)
-        shape.name = name
-        for center, left, right in points:
-            point = rp.ShapeControlPoint()
-            point.center.setPosition(center)
-            point.leftTangent.setPosition(left)
-            point.rightTangent.setPosition(right)
-            shape.append(point)
-        attributes = shape.getAttributes()
-        attributes.set("opc", opacity)
-        if color_rgb is not None:
-            attributes.set("r", color_rgb[0])
-            attributes.set("g", color_rgb[1])
-            attributes.set("b", color_rgb[2])
-        if blend_mode:
-            attributes.set("bm", blend_mode)
-        return shape
 
     def bezier_points(segments):
         """Build closed control points from a closed list of segments.
@@ -1297,10 +1387,53 @@ def svg_to_nuke_roto(svg_path=None, node_class="Roto", fit_mode="none",
         """Build zero tangent control points from a polygon outline."""
         return [(to_nuke_xy(x, y), (0.0, 0.0), (0.0, 0.0)) for x, y in polygon]
 
+    def shape_descriptor(points, name, color_rgb, opacity):
+        return {"kind": "shape", "name": name, "points": points,
+                "color": color_rgb, "opacity": opacity}
+
+    def layer_descriptor(name, opacity=1.0):
+        return {"kind": "layer", "name": name, "opacity": opacity, "children": []}
+
+    # The tree is described first and built afterwards. Nuke's Layer.insert()
+    # leaves the curve knob in a state where creating another shape segfaults,
+    # so child order has to come from appending in the right order rather than
+    # from inserting at the front.
+    def materialize(descriptor, parent_layer):
+        # Nuke composites the last child of a layer first, while the descriptor
+        # children are in paint order from bottom to top, so walk backwards.
+        for child in reversed(descriptor["children"]):
+            if child["kind"] == "layer":
+                layer = rp.Layer(curves_knob)
+                layer.name = child["name"]
+                if child["opacity"] < 1.0:
+                    layer.getAttributes().set("opc", child["opacity"])
+                materialize(child, layer)
+                parent_layer.append(layer)
+                continue
+
+            shape = rp.Shape(curves_knob)
+            shape.name = child["name"]
+            for center, left, right in child["points"]:
+                point = rp.ShapeControlPoint()
+                point.center.setPosition(center)
+                point.leftTangent.setPosition(left)
+                point.rightTangent.setPosition(right)
+                shape.append(point)
+
+            attributes = shape.getAttributes()
+            attributes.set("opc", child["opacity"])
+            # Shapes arrive with feather switched on, the SVG has none.
+            attributes.set("fo", 0.0)
+            if child["color"] is not None:
+                attributes.set("r", child["color"][0])
+                attributes.set("g", child["color"][1])
+                attributes.set("b", child["color"][2])
+            parent_layer.append(shape)
+
     # Element lookup by id, used to resolve <use href="#...">
     id_map = {el.get("id"): el for el in root.iter() if el.get("id")}
 
-    def walk_element(elem, parent_layer, parent_mat, parent_style):
+    def walk_element(elem, parent_desc, parent_mat, parent_style):
         tag_name = elem.tag.split("}")[-1]
         if tag_name in ("defs", "style", "title", "desc", "metadata", "clipPath", "mask"):
             return
@@ -1332,25 +1465,23 @@ def svg_to_nuke_roto(svg_path=None, node_class="Roto", fit_mode="none",
                 ux = _parse_length(elem.get("x"), 0.0, svg_w)
                 uy = _parse_length(elem.get("y"), 0.0, svg_h)
                 use_mat = _mat_mul(cur_mat, (1.0, 0.0, 0.0, 1.0, ux, uy))
-                walk_element(id_map[ref_id], parent_layer, use_mat, style)
+                walk_element(id_map[ref_id], parent_desc, use_mat, style)
             return
 
         if tag_name in ("svg", "g", "a"):
             if tag_name == "g":
-                target_layer = rp.Layer(curves_knob)
-                target_layer.name = elem.get("id") or unique_name("Group")
                 try:
                     group_opacity = float(style.get("opacity", 1.0))
-                    if group_opacity < 1.0:
-                        target_layer.getAttributes().set("opc", group_opacity)
                 except ValueError:
-                    pass
-                parent_layer.append(target_layer)
+                    group_opacity = 1.0
+                target_desc = layer_descriptor(
+                    elem.get("id") or unique_name("Group"), group_opacity)
+                parent_desc["children"].append(target_desc)
             else:
-                target_layer = parent_layer
+                target_desc = parent_desc
 
             for child in elem:
-                walk_element(child, target_layer, cur_mat, style)
+                walk_element(child, target_desc, cur_mat, style)
             return
 
         if hidden:
@@ -1410,44 +1541,63 @@ def svg_to_nuke_roto(svg_path=None, node_class="Roto", fit_mode="none",
 
         base_name = elem.get("id") or unique_name("Path")
         progress.step(base_name)
+        children = parent_desc["children"]
 
-        # 1. Fill
+        # 1. Fill. Every painted contour becomes one shape, with the holes
+        # that sit directly inside it cut into the same contour. A hole must
+        # not be subtracted separately, because a subtractive shape eats
+        # whatever was painted below it as well.
         if has_fill and final_fill_op > 0.0:
             contours = [entry["polygon"] for entry in subpaths_data]
             fill_rule = (style.get("fill-rule") or "nonzero").strip().lower()
             classification = _classify_contours(contours, fill_rule)
 
             if _holes_overflow(contours, classification):
-                _warn("%s: a hole is not fully inside its outline, so the matte "
-                      "may go negative around it" % base_name)
+                _warn("%s: a hole is not fully inside its outline, so the shape "
+                      "may fill incorrectly" % base_name)
 
-            if any(is_hole for is_hole, _ in classification):
-                container = rp.Layer(curves_knob)
-                container.name = "%s_Fill" % base_name
-                parent_layer.append(container)
-            else:
-                container = parent_layer
+            painted = [index for index, (is_hole, _) in enumerate(classification)
+                       if not is_hole]
+            holes_by_parent = {}
+            for index, (is_hole, depth) in enumerate(classification):
+                if not is_hole or len(contours[index]) < 3:
+                    continue
+                parent = None
+                for candidate in painted:
+                    if (classification[candidate][1] == depth - 1
+                            and _point_in_poly(contours[index][0], contours[candidate])):
+                        parent = candidate
+                        break
+                if parent is None:
+                    _warn("%s: a hole has no enclosing contour and was dropped"
+                          % base_name)
+                    continue
+                holes_by_parent.setdefault(parent, []).append(index)
 
-            # Nuke composites from the last element in the list to the first,
-            # so the outermost contour has to be appended last for a hole to
-            # subtract from it rather than the other way round.
-            order = sorted(range(len(subpaths_data)),
-                           key=lambda index: -classification[index][1])
-            for index in order:
-                is_hole = classification[index][0]
+            fills = []
+            for position, index in enumerate(
+                    sorted(painted, key=lambda item: classification[item][1])):
                 segments = _closed_segments(subpaths_data[index]["segments"])
+                outer_positive = _signed_area(contours[index]) > 0
+                holes = []
+                for hole in holes_by_parent.get(index, []):
+                    hole_segments = _closed_segments(subpaths_data[hole]["segments"])
+                    flip = outer_positive == (_signed_area(contours[hole]) > 0)
+                    holes.append((hole_segments, flip))
+                segments = _band_segments(segments, holes)
                 if len(segments) < 2:
                     continue
-                name = base_name if len(subpaths_data) == 1 else "%s_%d" % (base_name, index + 1)
-                container.append(make_shape(
+                name = base_name if len(painted) == 1 else "%s_%d" % (base_name, position + 1)
+                fills.append(shape_descriptor(
                     bezier_points(segments),
                     name,
                     fill_rgb,
                     final_fill_op,
-                    _HOLE_BLEND_MODE if is_hole else 0.0,
                 ))
 
-        # 2. Outline stroke
+            children.extend(fills)
+
+        # 2. Outline stroke, painted over the fill
         if expand_strokes and has_stroke and stroke_w > 0.0 and final_stroke_op > 0.0:
             linecap = style.get("stroke-linecap", "butt")
             linejoin = style.get("stroke-linejoin", "miter")
@@ -1460,10 +1610,7 @@ def svg_to_nuke_roto(svg_path=None, node_class="Roto", fit_mode="none",
             if dash_array not in ("none", ""):
                 _warn("dashed strokes are not supported; the stroke is drawn solid")
 
-            stroke_container = rp.Layer(curves_knob)
-            stroke_container.name = "%s_Stroke" % base_name
-            parent_layer.append(stroke_container)
-
+            stroke_shapes = []
             for index, entry in enumerate(subpaths_data):
                 polygon = entry["polygon"]
                 if len(polygon) < 2:
@@ -1475,32 +1622,34 @@ def svg_to_nuke_roto(svg_path=None, node_class="Roto", fit_mode="none",
                     continue
 
                 if len(outlines) == 1:
-                    stroke_container.append(make_shape(
-                        polygon_points(outlines[0]),
-                        "%s_Stroke_%d" % (base_name, index + 1),
-                        stroke_rgb, final_stroke_op))
-                    continue
+                    outline = outlines[0]
+                else:
+                    outer, inner = _order_ring(outlines)
+                    outline = _band_contour(outer, [inner])
 
-                outer, inner = _order_ring(outlines)
-                ring_layer = rp.Layer(curves_knob)
-                ring_layer.name = "%s_Ring_%d" % (base_name, index + 1)
-                stroke_container.append(ring_layer)
-                # The inner loop goes in first so it is composited last and
-                # punches the ring out of the outer loop.
-                ring_layer.append(make_shape(
-                    polygon_points(inner),
-                    "%s_Inner_%d" % (base_name, index + 1),
-                    stroke_rgb, final_stroke_op, _HOLE_BLEND_MODE))
-                ring_layer.append(make_shape(
-                    polygon_points(outer),
-                    "%s_Outer_%d" % (base_name, index + 1),
-                    stroke_rgb, final_stroke_op))
+                stroke_shapes.append(shape_descriptor(
+                    polygon_points(outline),
+                    "%s_Stroke_%d" % (base_name, index + 1),
+                    stroke_rgb,
+                    final_stroke_op,
+                ))
 
+            if stroke_shapes:
+                stroke_desc = layer_descriptor("%s_Stroke" % base_name)
+                stroke_desc["children"].extend(stroke_shapes)
+                children.append(stroke_desc)
+
+    root_descriptor = layer_descriptor(os.path.basename(svg_path))
     root_style = _get_computed_style(root, {}, css_rules)
     try:
-        walk_element(root, base_layer, IDENTITY_MATRIX, root_style)
+        walk_element(root, root_descriptor, IDENTITY_MATRIX, root_style)
     finally:
         progress.finish()
+
+    base_layer = rp.Layer(curves_knob)
+    base_layer.name = root_descriptor["name"]
+    materialize(root_descriptor, base_layer)
+    root_layer.append(base_layer)
     curves_knob.changed()
     return node
 
