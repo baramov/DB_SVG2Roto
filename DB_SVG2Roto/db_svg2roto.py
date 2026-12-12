@@ -7,7 +7,7 @@ import nuke.rotopaint as rp
 
 
 # ==============================================================================
-# 1. ВСТРОЕННЫЙ ПАРСЕР SVG (БЕЗ ВНЕШНИХ ЗАВИСИМОСТЕЙ, ТОЛЬКО СТАНДАРТНЫЙ PYTHON)
+# 1. BUILT-IN SVG PARSER (STANDARD PYTHON ONLY, NO EXTERNAL DEPENDENCIES)
 # ==============================================================================
 
 NAMED_COLORS = {
@@ -23,7 +23,7 @@ NAMED_COLORS = {
 
 
 def _parse_color(color_str):
-    """Возвращает кортеж (r, g, b, a) в диапазоне 0.0..1.0 или None, если 'none'."""
+    """Return an (r, g, b, a) tuple in 0.0..1.0, or None for 'none'."""
     if not color_str:
         return None
     s = color_str.strip().lower()
@@ -65,7 +65,7 @@ def _parse_color(color_str):
 
 
 def _parse_length(val_str, default=0.0, ref_size=100.0):
-    """Парсит числа с единицами измерения (px, pt, mm, cm, in, %)."""
+    """Parse a number with an optional unit (px, pt, mm, cm, in, %)."""
     if val_str is None:
         return default
     s = str(val_str).strip()
@@ -85,7 +85,7 @@ def _parse_length(val_str, default=0.0, ref_size=100.0):
     return num * factors.get(unit, 1.0)
 
 
-# --- Аффинные матрицы 3x3 в формате (a, b, c, d, e, f) ---
+# --- 3x3 affine matrices stored as (a, b, c, d, e, f) ---
 # | a  c  e |
 # | b  d  f |
 # | 0  0  1 |
@@ -112,7 +112,7 @@ def _mat_apply(m, pt):
 
 
 def _mat_scale_avg(m):
-    """Средний коэффициент масштабирования матрицы для толщины обводки."""
+    """Average scale factor of a matrix, used for stroke width."""
     a, b, c, d, _, _ = m
     sx = math.hypot(a, b)
     sy = math.hypot(c, d)
@@ -120,7 +120,7 @@ def _mat_scale_avg(m):
 
 
 def _parse_transform(tf_str):
-    """Разбирает атрибут transform='translate(...) rotate(...) scale(...) matrix(...)'."""
+    """Parse transform='translate(...) rotate(...) scale(...) matrix(...)'."""
     if not tf_str:
         return IDENTITY_MATRIX
     mat = IDENTITY_MATRIX
@@ -160,7 +160,7 @@ def _parse_transform(tf_str):
 
 
 def _parse_css_styles(root):
-    """Извлекает простые правила классов/тегов из блоков <style>."""
+    """Collect simple tag, class and id rules from <style> blocks."""
     css_rules = {}
     for elem in root.iter():
         if elem.tag.split("}")[-1] == "style" and elem.text:
@@ -179,7 +179,7 @@ def _parse_css_styles(root):
 
 
 def _get_computed_style(elem, parent_style, css_rules):
-    """Собирает итоговые стили элемента с учетом наследования от родителей и CSS."""
+    """Build the effective style of an element from inheritance and CSS."""
     inherited_keys = {
         "fill", "fill-opacity", "stroke", "stroke-width", "stroke-opacity",
         "stroke-linecap", "stroke-linejoin", "stroke-miterlimit", "visibility", "display"
@@ -214,10 +214,10 @@ def _get_computed_style(elem, parent_style, css_rules):
     return style
 
 
-# --- Геометрия кривых Безье и дуг ---
+# --- Bezier and arc geometry ---
 
 class CubicSeg:
-    """Кубический сегмент Безье: start, control1, control2, end."""
+    """A cubic Bezier segment: start, control1, control2, end."""
     def __init__(self, p0, c1, c2, p3):
         self.start = p0
         self.control1 = c1
@@ -252,7 +252,7 @@ class CubicSeg:
 
 
 def _arc_to_cubics(p0, rx, ry, x_axis_rotation, large_arc_flag, sweep_flag, p1):
-    """Переводит эллиптическую дугу SVG (команда A/a) в список CubicSeg."""
+    """Convert an SVG elliptical arc (A/a) into a list of CubicSeg."""
     x1, y1 = p0
     x2, y2 = p1
     if (x1 == x2 and y1 == y2) or rx == 0.0 or ry == 0.0:
@@ -348,7 +348,7 @@ _PATH_TOKEN_RE = re.compile(
 
 
 def _parse_svg_path_d(d_str):
-    """Разбирает атрибут d в список подпутей: [(segments, is_closed), ...]."""
+    """Parse the d attribute into [(segments, is_closed), ...]."""
     if not d_str:
         return []
 
@@ -531,7 +531,7 @@ def _parse_svg_path_d(d_str):
 
 
 def _shape_element_to_subpaths(tag_name, attrib, svg_w, svg_h):
-    """Конвертирует примитивы (<rect>, <circle>, <ellipse>, <line>, <polyline>, <polygon>) в подпути."""
+    """Convert a primitive (<rect>, <circle>, <ellipse>, <line>, <polyline>, <polygon>) into subpaths."""
     if tag_name == "path":
         return _parse_svg_path_d(attrib.get("d", ""))
 
@@ -626,7 +626,7 @@ def _shape_element_to_subpaths(tag_name, attrib, svg_w, svg_h):
 
 
 # ==============================================================================
-# 2. ГЕОМЕТРИЯ ДЛЯ ВЫРЕЗОВ (XOR) И ЭКСПАНДА ОБВОДОК (OUTLINE STROKE)
+# 2. GEOMETRY FOR HOLES (XOR) AND STROKE OUTLINES
 # ==============================================================================
 
 def _point_in_poly(pt, poly):
@@ -764,15 +764,15 @@ def _build_stroke_polygons(pts, width, is_closed, linecap="butt", linejoin="mite
 
 
 # ==============================================================================
-# 3. ОСНОВНАЯ ФУНКЦИЯ КОНВЕРТАЦИИ В NUKE ROTO
+# 3. CONVERSION INTO A NUKE ROTO NODE
 # ==============================================================================
 
 def svg_to_nuke_roto(svg_path=None, fit_mode="contain", flip_y=True, expand_strokes=True):
     """
-    Автономный конвертер SVG -> Nuke Roto (без внешних библиотек).
+    Standalone SVG -> Nuke Roto converter (no external libraries).
     """
     if not svg_path:
-        svg_path = nuke.getFilename("Выберите SVG файл", "*.svg")
+        svg_path = nuke.getFilename("Select an SVG file", "*.svg")
         if not svg_path:
             return
 
@@ -780,7 +780,7 @@ def svg_to_nuke_roto(svg_path=None, fit_mode="contain", flip_y=True, expand_stro
     root = tree.getroot()
     css_rules = _parse_css_styles(root)
 
-    # Определяем размеры viewBox и холста
+    # Determine the viewBox and canvas size
     vb_str = root.get("viewBox") or root.get("viewbox")
     if vb_str:
         vb_nums = [float(x) for x in re.findall(r"[-+]?\d*\.?\d+(?:[eE][-+]?\d+)?", vb_str)]
@@ -904,7 +904,7 @@ def svg_to_nuke_roto(svg_path=None, fit_mode="contain", flip_y=True, expand_stro
 
         return shape
 
-    # Словарь элементов по id для поддержки тега <use href="#...">
+    # Element lookup by id, used to resolve <use href="#...">
     id_map = {el.get("id"): el for el in root.iter() if el.get("id")}
 
     def walk_element(elem, parent_layer, parent_mat, parent_style):
@@ -952,7 +952,7 @@ def svg_to_nuke_roto(svg_path=None, fit_mode="contain", flip_y=True, expand_stro
         if not raw_subpaths:
             return
 
-        # Применяем накопленную матрицу трансформации к каждому сегменту
+        # Apply the accumulated transform to every segment
         subpaths_data = []
         for segs, is_closed in raw_subpaths:
             t_segs = [
@@ -972,7 +972,7 @@ def svg_to_nuke_roto(svg_path=None, fit_mode="contain", flip_y=True, expand_stro
         except ValueError:
             base_op = 1.0
 
-        # В SVG по умолчанию fill="black", если атрибут не указан явно
+        # SVG fills with black when no fill is specified
         fill_raw = style.get("fill", "black")
         fill_rgba = _parse_color(fill_raw)
         has_fill = fill_rgba is not None
@@ -1000,7 +1000,7 @@ def svg_to_nuke_roto(svg_path=None, fit_mode="contain", flip_y=True, expand_stro
         base_name = elem.get("id") or f"Path_{counter[0]}"
         counter[0] += 1
 
-        # Определение внутренних вырезов (дырок) по четности вложенности
+        # Detect holes by nesting parity
         hole_flags = []
         for i, (_, is_closed_i, poly_i) in enumerate(subpaths_data):
             if not is_closed_i or not poly_i:
@@ -1013,7 +1013,7 @@ def svg_to_nuke_roto(svg_path=None, fit_mode="contain", flip_y=True, expand_stro
                     depth += 1
             hole_flags.append(depth % 2 == 1)
 
-        # 1. Заливка (Fill)
+        # 1. Fill
         if has_fill or not (expand_strokes and has_stroke and stroke_w > 0):
             if any(hole_flags):
                 fill_container = rp.Layer(curves_knob)
@@ -1034,7 +1034,7 @@ def svg_to_nuke_roto(svg_path=None, fit_mode="contain", flip_y=True, expand_stro
                 )
                 fill_container.append(shape)
 
-        # 2. Экспанд обводки (Outline Stroke)
+        # 2. Outline stroke
         if expand_strokes and has_stroke and stroke_w > 0 and final_stroke_op > 0:
             linecap = style.get("stroke-linecap", "butt")
             linejoin = style.get("stroke-linejoin", "miter")
