@@ -105,6 +105,26 @@ class TestCountShapeElements(unittest.TestCase):
         self.assertEqual(m._count_shape_elements(root), 4)
 
 
+class TestPointInPolyBoundaries(unittest.TestCase):
+    TRIANGLE = [(0.0, 0.0), (10.0, 0.0), (5.0, 10.0)]
+    SLANTED = [(0.0, 0.0), (10.0, 5.0), (5.0, 10.0)]
+
+    def test_triangle_is_a_polygon(self):
+        self.assertTrue(m._point_in_poly((5.0, 5.0), self.TRIANGLE))
+        self.assertFalse(m._point_in_poly((0.0, 9.0), self.TRIANGLE))
+
+    def test_two_vertices_are_not_a_polygon(self):
+        self.assertFalse(m._point_in_poly((5.0, 5.0), self.TRIANGLE[:2]))
+
+    def test_point_at_top_vertex_height(self):
+        square = [(0.0, 0.0), (10.0, 0.0), (10.0, 10.0), (0.0, 10.0)]
+        self.assertTrue(m._point_in_poly((5.0, 10.0), square))
+
+    def test_slanted_edge_intersection(self):
+        self.assertTrue(m._point_in_poly((2.0, 2.0), self.SLANTED))
+        self.assertFalse(m._point_in_poly((4.5, 2.0), self.SLANTED))
+
+
 class TestCrossingBoundaries(unittest.TestCase):
     """Touching is not crossing; tiny geometry still crosses properly."""
 
@@ -120,6 +140,11 @@ class TestCrossingBoundaries(unittest.TestCase):
 
     def test_collinear_overlap_is_not_crossing(self):
         self.assertFalse(m._segments_cross((0, 0), (10, 0), (5, 0), (15, 0)))
+
+    def test_small_side_values_still_cross(self):
+        # One orientation determinant is within (0, 1], the other is not.
+        self.assertTrue(m._segments_cross((0, 0), (1, 0), (0.5, 0.5), (0.5, -2)))
+        self.assertTrue(m._segments_cross((0.5, 0.5), (0.5, -2), (0, 0), (1, 0)))
 
 
 class TestIsStraightBoundaries(unittest.TestCase):

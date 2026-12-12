@@ -45,6 +45,9 @@ ARCS = [
     "M0 0 A 40 20 0 0 1 160 0 A 40 20 0 0 1 0 0",
     "M0 0 A 40 20 0 0 1 0 0.0001",
     "M10 20 A 30 60 45 1 1 -50 80",
+    "M0 0 A 4 4 0 0 1 10 0",
+    "M0 0 A 2 2 0 0 1 1 0",
+    "M0 0 A 40 20 30 0 1 100 50",
 ]
 
 PRIMITIVES = [
@@ -67,6 +70,13 @@ PRIMITIVES = [
     ("rect", {"width": "0.5", "height": "10"}),
     ("rect", {"width": "10", "height": "0"}),
     ("rect", {"width": "10", "height": "10", "rx": "10%"}),
+    ("rect", {"width": "10"}),
+    ("rect", {"width": "10", "height": "0.5"}),
+    ("rect", {"width": "10", "height": "10", "ry": "10%"}),
+    ("rect", {"x": "10%", "y": "10%", "width": "10", "height": "10"}),
+    ("circle", {"cx": "10%", "cy": "10%", "r": "10%"}),
+    ("ellipse", {"cx": "10%", "cy": "10%", "rx": "10%", "ry": "10%"}),
+    ("line", {"x1": "10%", "y1": "10%", "x2": "20%", "y2": "20%"}),
     ("polyline", {"points": "1 2 3 4 5 6"}),
     ("polygon", {"points": "1 2 3 4 5 6"}),
 ]
@@ -184,6 +194,14 @@ WALK_SVGS = [
      '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">'
      '<path d="M0 0 L0 0 M10 10 L50 10" fill="none" stroke="blue" '
      'stroke-width="4"/></svg>', {}),
+    ("sharp_miter_explicit_limit",
+     '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">'
+     '<path d="M0 0 L10 0 L0.97 -4.29" fill="none" stroke="red" '
+     'stroke-width="8" stroke-miterlimit="1.5"/></svg>', {}),
+    ("sharp_miter_bogus_limit",
+     '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">'
+     '<path d="M0 0 L10 0 L0.97 -4.29" fill="none" stroke="red" '
+     'stroke-width="8" stroke-miterlimit="bogus"/></svg>', {}),
 ]
 
 
@@ -255,10 +273,12 @@ def capture():
     hole = [(45.0, 40.0), (55.0, 40.0), (55.0, 50.0), (45.0, 50.0)]
     blocker = [(40.0, 10.0), (60.0, 10.0), (60.0, 20.0), (40.0, 20.0)]
     far_hole = [(80.0, 80.0), (90.0, 80.0), (90.0, 90.0), (80.0, 90.0)]
+    ring = [(30.0, 30.0), (70.0, 30.0), (70.0, 70.0), (30.0, 70.0)]
     for label, out_pts, hole_pts, obstacles in [
         ("plain", outer, hole, [outer, hole]),
         ("blocked", outer, hole, [outer, hole, blocker]),
         ("far_corner", outer, far_hole, [outer, far_hole]),
+        ("enclosed_hole", outer, hole, [outer, hole, ring]),
         ("asymmetric", [(0.0, 0.0), (200.0, 0.0), (200.0, 50.0), (0.0, 50.0)],
          [(10.0, 10.0), (20.0, 10.0), (20.0, 20.0), (10.0, 20.0)], None),
     ]:
