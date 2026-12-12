@@ -2,6 +2,14 @@
 **/__pycache__/
 *.pyc
 
+# Test-gate artifacts (coverage, mutation runs)
+.coverage
+.coverage.*
+htmlcov/
+.mutmut-cache
+mutmut.html
+*.bak
+
 # MacOS
 .DS_Store
 
