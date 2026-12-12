@@ -13,4 +13,4 @@ db_backdrop_menu = db_tools_menu.addMenu("DB SVG 2 Roto")
 
 # add menu items
 db_backdrop_menu.addCommand(
-    'SVG 2 Roto', 'db_svg2roto.function()', "alt+b", shortcutContext=2)
+    'SVG 2 Roto', 'db_svg2roto.function()', shortcutContext=2)
