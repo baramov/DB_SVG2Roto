@@ -2,19 +2,15 @@
 # DB SVG2ROTO - SVG TO NUKE ROTO CONVERTER
 # ==============================================================================
 #
-# Sections, in file order:
-#
-#   SHARED HELPERS   small utilities used across the sections
-#   FEATHER CURVES   rewrite of the serialised curves knob; keeps the feather
-#                    curve on the outline and marks open splines
-#   WARNINGS         problems are collected instead of raising
-#   PROGRESS         best effort progress bar, silent outside the GUI
-#   1. PARSER        path data, primitives, transforms, CSS, colours, viewBox
-#   2. GEOMETRY      contour classification, holes, stroke outlines
-#   3. NUKE TREE     descriptors for the tree and the builder that creates it
-#   4. CONVERSION    svg_to_nuke_roto: the orchestration and the walk
-#
-# Only the standard library is used outside nuke.rotopaint.
+# Sections:
+#   SHARED HELPERS
+#   FEATHER CURVES
+#   WARNINGS
+#   PROGRESS
+#   1. PARSER
+#   2. GEOMETRY
+#   3. NUKE TREE
+#   4. CONVERSION
 # ==============================================================================
 
 
@@ -33,8 +29,6 @@ import nuke.rotopaint as rp
 # SHARED HELPERS
 # ------------------------------------------------------------------------------
 
-# The SVG number grammar, shared by the path scanner, transform arguments,
-# polyline points and the viewBox.
 _NUMBER_RE = re.compile(r"[-+]?(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?")
 
 
@@ -49,7 +43,7 @@ def _local_tag(elem):
 
 
 def _to_float(value, default):
-    """float() with a fallback, the way SVG attribute parsing needs it."""
+    """float() with a fallback."""
     try:
         return float(value)
     except ValueError:
@@ -57,7 +51,6 @@ def _to_float(value, default):
 
 
 def _gap(first, second):
-    """Distance between two points."""
     return math.hypot(first[0] - second[0], first[1] - second[1])
 
 
@@ -111,11 +104,8 @@ def _open_curve_flags(out, main_curve):
 
 
 def _rewrite_point_list(out, main_curve, group_end, open_width):
-    """Rebuild the {px ...} point list with normalised entries.
-
-    An open spline gets the 'px 1' head and a width/falloff block on every
-    centre point; a closed shape keeps the usual head and plain entries.
-    """
+    """Rebuild the {px ...} list: open splines need head 'px 1' and an
+    osw/osf block on every centre point."""
     points = out.find("{p", main_curve)
     if points < 0 or points >= group_end:
         return out
@@ -139,10 +129,10 @@ def _rewrite_point_list(out, main_curve, group_end, open_width):
 
 
 def _patch_shape_attributes(out, group, group_end, open_width):
-    """Add the open-spline end types and half-width to the shape attributes.
+    """Add osbe/osee end types and half-width osw to the shape attributes.
 
-    The attributes come after the shape transform; searching from the
-    curvegroup start would hit the per-point osw block inside {px.
+    Search after {tx: from the curvegroup start the find would hit the
+    per-point osw block inside {px and unbalance the braces.
     """
     transform = out.find("{tx ", group)
     attribute_start = out.find("{a ", transform) if transform >= 0 else -1
@@ -166,14 +156,13 @@ def _collapse_feather(out, main_curve, group_end):
 
 
 def _rewrite_curves(text, open_shapes=None):
-    """Rewrite the serialised curves knob before it is handed to the node.
+    """Rewrite the serialised curves knob.
 
-    Two corrections are applied. Every shape gets a feather curve that follows
-    its outline: a shape built through the Python API carries a second curve
-    with no points at all, and Nuke then draws the feather towards the origin.
-    Shapes listed in `open_shapes` are in addition turned into open splines,
-    which needs the open bit on the group header and on the curve flags, the
-    point list head 'px 1' and a width block on every point.
+    The Python API writes an empty second curve per shape and Nuke draws
+    that feather towards the origin; 'idem' makes it follow the outline.
+    Open splines need five things at once: the open bit in the group header
+    and in the curve flags, head 'px 1', per-point osw/osf blocks and
+    osbe/osee in the shape attributes.
     """
     open_shapes = open_shapes or {}
     out = text
@@ -246,7 +235,11 @@ def _warn(message):
 
 
 def get_warnings():
-    """Return the warnings collected by the last conversion."""
+    """Warnings collected by the last conversion.
+
+    Returns:
+        list[str]: deduplicated messages, in emission order.
+    """
     return list(_warnings)
 
 
@@ -255,7 +248,7 @@ def _reset_warnings():
 
 
 class _Progress(object):
-    """Best effort conversion progress, safe to use outside the GUI."""
+    """ProgressTask wrapper; silent outside the GUI."""
 
     def __init__(self, title, total):
         self.total = max(1, total)
@@ -292,8 +285,7 @@ _SHAPE_TAGS = frozenset((
     "path", "rect", "circle", "ellipse", "line", "polyline", "polygon",
 ))
 
-# Elements that carry content the converter cannot express. One message each so
-# that repeated elements collapse into a single warning.
+# One message per feature; repeats collapse through the _warn dedup.
 _UNSUPPORTED_TAGS = {
     "text": "text is not converted",
     "tspan": "text is not converted",
@@ -304,11 +296,7 @@ _UNSUPPORTED_TAGS = {
 
 
 def _count_shape_elements(root):
-    """Count the shapes the walk is going to visit, for the progress bar.
-
-    Subtrees that walk_element skips are left out, so the number is only an
-    approximation for <use> references, which the counter does not follow.
-    """
+    """Shape count for the progress bar; does not follow <use> references."""
     total = 0
     stack = [root]
     while stack:
@@ -323,7 +311,7 @@ def _count_shape_elements(root):
 
 
 # ==============================================================================
-# 1. BUILT-IN SVG PARSER (STANDARD PYTHON ONLY, NO EXTERNAL DEPENDENCIES)
+# 1. PARSER
 # ==============================================================================
 
 NAMED_COLORS = {
@@ -371,8 +359,6 @@ _COLOR_FUNCTION_RE = re.compile(r"^(rgba?|hsla?)\s*\(([^)]*)\)$", re.I)
 
 _OPAQUE_BLACK = (0.0, 0.0, 0.0, 1.0)
 
-# Special keywords that need no parsing. 'none' and the empty string mean
-# "no paint"; transparent is black with zero alpha.
 _SPECIAL_COLORS = {"none": None, "": None, "transparent": (0.0, 0.0, 0.0, 0.0)}
 
 # Hex digit count -> digits per channel.
@@ -425,9 +411,8 @@ def _hsl_to_rgb(hue, saturation, lightness):
 def _parse_hex_color(hex_val):
     """(r, g, b, a) from lower-case hex digits without the '#'.
 
-    Returns None for a digit count SVG does not define, so the caller can
-    fall through. NOTE: invalid digits raise ValueError — current behaviour,
-    pinned by the unit suite; guarding it is a separate behaviour change.
+    None for an unsupported digit count. Invalid digits raise ValueError
+    (unguarded).
     """
     width = _HEX_WIDTHS.get(len(hex_val))
     if width is None:
@@ -528,9 +513,8 @@ def _parse_length(val_str, default=0.0, ref_size=100.0):
 
 # --- viewBox alignment ---
 
-# preserveAspectRatio alignment keywords mapped to fractions of the leftover
-# space: 0.0 for min, 0.5 for mid, 1.0 for max, in SVG orientation where YMin
-# is the top edge.
+# preserveAspectRatio keywords as fractions of the leftover space; SVG
+# orientation, YMin is the top edge.
 _ASPECT_ALIGNMENTS = {
     "xMinYMin": (0.0, 0.0), "xMidYMin": (0.5, 0.0), "xMaxYMin": (1.0, 0.0),
     "xMinYMid": (0.0, 0.5), "xMidYMid": (0.5, 0.5), "xMaxYMid": (1.0, 0.5),
@@ -552,6 +536,8 @@ def _viewbox(root):
     vb_str = root.get("viewBox") or root.get("viewbox")
     if vb_str:
         return tuple(_numbers(vb_str)[:4])
+    # Without viewBox, width/height are parsed twice: the second pass uses
+    # the first result as its own reference, so 50% lands at 25% of 1920.
     svg_w = _parse_length(root.get("width"), 1920.0, 1920.0)
     svg_h = _parse_length(root.get("height"), 1080.0, 1080.0)
     if root.get("width"):
@@ -562,11 +548,8 @@ def _viewbox(root):
 
 
 def _fit_scale(fit_mode, svg_w, svg_h, target_w, target_h, align_x, align_y):
-    """(scale_x, scale_y, offset_x, offset_y) mapping the viewBox to the format.
-
-    preserveAspectRatio only decides where the leftover space goes; whether
-    the result is scaled to fit or to cover is the caller's choice.
-    """
+    """(scale_x, scale_y, offset_x, offset_y); alignment places the leftover
+    space, the fit mode decides fit vs cover."""
     if fit_mode == "contain":
         scale_x = scale_y = min(target_w / svg_w, target_h / svg_h)
     elif fit_mode == "cover":
@@ -583,7 +566,7 @@ def _fit_scale(fit_mode, svg_w, svg_h, target_w, target_h, align_x, align_y):
 
 
 class _Viewport:
-    """Maps SVG coordinates into node-format pixels. Pure data, no nuke."""
+    """Maps SVG coordinates to node-format pixels."""
 
     def __init__(self, viewbox, aspect_ratio, target_w, target_h,
                  fit_mode, flip_y):
@@ -728,8 +711,7 @@ def _parse_css_styles(root):
     return css_rules
 
 
-# Properties that an element takes from its parent when it does not set them
-# itself. 'opacity' and 'display' are deliberately absent: neither is inherited.
+# Inherited properties; opacity and display are not inherited.
 INHERITED_PROPERTIES = frozenset((
     "fill", "fill-opacity", "fill-rule",
     "stroke", "stroke-width", "stroke-opacity", "stroke-linecap",
@@ -739,12 +721,8 @@ INHERITED_PROPERTIES = frozenset((
 
 
 def _paint_values(style, reference_width, matrix):
-    """Resolve the paint of one element into plain numbers.
-
-    opacity, fill-opacity and stroke-opacity multiply, and the alpha of the
-    paint itself folds into the same product, so a caller only has to compare
-    the result against zero.
-    """
+    """Resolve paint to numbers; opacity, fill-opacity, stroke-opacity and
+    the paint alpha multiply into one value per channel group."""
     base_opacity = _to_float(style.get("opacity", 1.0), 1.0)
 
     # SVG fills with black when no fill is specified
@@ -793,12 +771,10 @@ def _apply_css_rules(style, elem, css_rules):
 
 
 def _get_computed_style(elem, parent_style, css_rules):
-    """Build the effective style of an element.
+    """Effective style: inherited < attributes < tag < class < id < inline.
 
-    Precedence, lowest first: inherited values, presentation attributes, CSS
-    rules by specificity (tag, then class, then id) and finally the inline
-    style attribute. Presentation attributes are ordinary author level
-    declarations, so a rule from a <style> block has to beat them.
+    Presentation attributes are author-level declarations, so <style> rules
+    beat them.
     """
     style = _inherited_style(parent_style)
 
@@ -854,7 +830,9 @@ class CubicSeg:
 
 
 def _arc_to_cubics(p0, rx, ry, x_axis_rotation, large_arc_flag, sweep_flag, p1):
-    """Convert an SVG elliptical arc (A/a) into a list of CubicSeg."""
+    """SVG elliptical arc to cubics: endpoint-to-centre parameterisation
+    (spec F.6), radii correction F.6.6, arcs of at most 90°, handles
+    4/3·tan(delta/4)."""
     x1, y1 = p0
     x2, y2 = p1
     if (x1 == x2 and y1 == y2) or rx == 0.0 or ry == 0.0:
@@ -953,11 +931,10 @@ class _PathDataError(Exception):
 
 
 class _PathScanner(object):
-    """On-demand scanner for the SVG path 'd' grammar.
+    """On-demand scanner for the path 'd' grammar.
 
-    The grammar cannot be tokenized up front: an arc flag is a single
-    character, so '01160' is two flags followed by the number 160. Arguments
-    are read one at a time, with the caller knowing their type.
+    Cannot tokenize up front: an arc flag is one character, so '01160' is
+    two flags plus the number 160. The caller knows each argument's type.
     """
 
     def __init__(self, text):
@@ -1028,12 +1005,8 @@ def _read_pair(scanner, point, relative):
 
 
 def _resolve_command(scanner, command):
-    """Return (command, stop_message) for the next argument group.
-
-    An explicit command letter always wins. Implicit repetition continues
-    the previous command, except before any moveto or after a closepath,
-    where SVG error processing stops the parse with a warning.
-    """
+    """(command, stop_message): explicit letters win; implicit repetition
+    continues the previous command, except before moveto or after Z."""
     letter = scanner.peek_command()
     if letter is not None:
         return scanner.read_command(), None
@@ -1045,13 +1018,8 @@ def _resolve_command(scanner, command):
 
 
 class _PathParser:
-    """Command dispatcher for the path 'd' grammar.
-
-    Each handler reads ONE argument group and returns its segments; the
-    dispatch loop owns implicit repetition, so every command shares it.
-    The parser state (current point, subpath start, reflection controls)
-    lives here; handlers mutate it as they read.
-    """
+    """Command dispatcher for the path 'd' grammar: one handler per command,
+    one shared implicit-repetition loop."""
 
     def __init__(self, text):
         self.scanner = _PathScanner(text)
@@ -1229,8 +1197,7 @@ def _path_arc(parser, relative):
     return segments
 
 
-# Z is handled by the dispatch loop itself: it takes no arguments and closes
-# the subpath. Every other command reads argument groups through its handler.
+# Z takes no arguments; the dispatch loop closes the subpath itself.
 _PATH_HANDLERS = {
     "M": _path_moveto,
     "L": _path_lineto,
@@ -1357,10 +1324,8 @@ def _shape_element_to_subpaths(tag_name, attrib, svg_w, svg_h):
 
 
 def _ellipse_subpaths(cx, cy, rx, ry):
-    """One closed subpath approximating an ellipse with four cubics.
-
-    A circle is the special case rx == ry, so both primitives share this.
-    """
+    """Ellipse as four cubics; a circle is rx == ry."""
+    # 0.552284749831: handle length approximating a quarter ellipse.
     kx = rx * 0.552284749831
     ky = ry * 0.552284749831
     segs = [
@@ -1373,10 +1338,12 @@ def _ellipse_subpaths(cx, cy, rx, ry):
 
 
 # ==============================================================================
-# 2. GEOMETRY FOR HOLES (XOR) AND STROKE OUTLINES
+# 2. GEOMETRY
 # ==============================================================================
 
 def _point_in_poly(pt, poly):
+    # Ray cast towards +x; an edge counts when y is in (min, max] and the
+    # intersection lies at or right of x.
     x, y = pt
     inside = False
     n = len(poly)
@@ -1421,13 +1388,8 @@ def _contour_depth_winding(polygons, directions, index):
 
 
 def _classify_contours(polygons, fill_rule):
-    """Return [(is_hole, depth)] for the contours of one compound path.
-
-    The region just inside a contour is painted when the fill rule says so.
-    When it is not painted, the contour punches a hole in whatever contains
-    it. Nesting depth and winding direction are what the fill rule looks at:
-    evenodd counts crossings, nonzero sums winding directions.
-    """
+    """[(is_hole, depth)] per contour: evenodd paints at even depth, nonzero
+    at nonzero summed winding; an unpainted contour is a hole."""
     directions = [1 if _signed_area(polygon) > 0.0 else -1 for polygon in polygons]
     classification = []
     for index, polygon in enumerate(polygons):
@@ -1455,11 +1417,8 @@ def _bounds_inside(inner, outer):
 
 
 def _holes_overflow(contours, classification):
-    """True when a hole is not contained by the bounds of a painted contour.
-
-    A hole is subtracted with the "minus" blend mode, which goes negative
-    outside the contour it subtracts from, so this case is worth a warning.
-    """
+    """True when a hole escapes every painted contour's bounds: the minus
+    blend goes negative outside the contour it subtracts from."""
     painted = []
     holes = []
     for contour, (is_hole, _) in zip(contours, classification):
@@ -1496,9 +1455,8 @@ def _order_ring(polygons):
     return second, first
 
 
-# Blend mode that subtracts a shape from what is already composited: "minus"
-# in the Nuke merge enum. A hole has to be composited after the contour that
-# contains it, which is why contours are emitted from the outermost inward.
+# "minus" in the Nuke blend enum: subtracts from everything composited
+# before, so holes must follow their contour, outermost first.
 _HOLE_BLEND_MODE = 12.0
 
 
@@ -1548,12 +1506,8 @@ def _bridge_is_clear(start, end, obstacles):
 
 
 def _choose_bridge(outer_points, hole_points, obstacles, worth_trying=8):
-    """Pick an outer vertex and a hole vertex whose connecting cut is clear.
-
-    A cut that crosses another contour leaves a one pixel sliver of matte
-    inside a transparent area, which is the seam that shows up in the Viewer.
-    The nearest pairs are tried first, so the usual case stays short.
-    """
+    """Nearest outer/hole vertex pair with a clear connecting cut; a crossing
+    cut leaves a one-pixel matte sliver. Falls back to the nearest pair."""
     outer_order = sorted(range(len(outer_points)),
                          key=lambda index: (outer_points[index][0] - hole_points[0][0]) ** 2
                                            + (outer_points[index][1] - hole_points[0][1]) ** 2)
@@ -1596,12 +1550,11 @@ def _hole_traversal(hole, outer_positive):
 
 
 def _band_contour(outer, holes, obstacles=None):
-    """Build one polygon ring that encloses a region with holes cut out.
+    """One polygon ring with the holes walked in reversed winding, so the
+    fill rule leaves them empty.
 
-    The ring follows the outer boundary, then walks each hole backwards, which
-    is the usual way to write a polygon with holes as a single contour. The
-    reversed winding cancels inside the hole, so the fill rule leaves it empty
-    and whatever was painted below shows through.
+    The bridge is not retraced: the ring continues at outer[slot+1], which
+    excludes the bridge triangle from the fill (pinned behaviour).
     """
     if not holes:
         return list(outer)
@@ -1686,12 +1639,8 @@ def _closest_on_contour(outer, point):
 
 
 def _band_anchor(outer, hole, obstacles):
-    """Where the cut leaves the outer contour: (index, t, hole anchor point).
-
-    The closest point on the contour wins, so the cut stays short. When it
-    would cross another contour, fall back to a vertex-to-vertex bridge,
-    which is guaranteed not to cross.
-    """
+    """(index, t, hole anchor): the cut leaves at the closest contour point;
+    a crossing cut falls back to a vertex-to-vertex bridge."""
     candidates = [segment.start for segment in hole]
     best = None
     for candidate in candidates:
@@ -1710,11 +1659,8 @@ def _band_anchor(outer, hole, obstacles):
 
 
 def _insert_holes(outer, placed):
-    """Walk the outer contour, splicing each hole in at its anchor.
-
-    The outer segment is split at the anchor parameter; the cut runs to the
-    hole, around it, and back to the same point, so it cancels itself.
-    """
+    """Splice each hole into the outer contour at its anchor: the segment is
+    split there, the cut runs to the hole and back to the same point."""
     segments = []
     index = 0
     for slot, segment in enumerate(outer):
@@ -1737,25 +1683,18 @@ def _insert_holes(outer, placed):
 
 
 def _band_segments(outer, holes, obstacles=None):
-    """Build one closed contour with holes, keeping the curve handles.
+    """Closed contour with holes, keeping the Bezier handles.
 
-    Same idea as _band_contour but for segments, so the result stays a Bezier
-    shape instead of a polygon. Each hole is a (segments, flip) pair: flip is
-    True when the hole runs in the same direction as the outer ring and has to
-    be reversed for the windings to cancel.
-
-    The cut to a hole leaves the outer contour at the closest point on it, not
-    just at a vertex, and the segment is split there. A short cut stays inside
-    the filled band, where it leaves no visible line; a long one can cross
-    another hole and show up as a one pixel seam.
+    Each hole is (segments, flip): flip reverses a hole whose winding matches
+    the outer ring. The cut leaves at the closest contour point and returns
+    to it; a long cut can cross another hole and show as a one-pixel seam.
     """
     if not holes:
         return list(outer)
 
     if obstacles is None:
-        # NOTE: broken default (points, not polygons), pinned by the unit
-        # suite; production always passes explicit obstacles. Fixing it is a
-        # separate behaviour change.
+        # Broken default (points, not polygons); callers always pass
+        # explicit obstacles. Pinned by the unit suite.
         obstacles = [segment.start for segment in outer]
 
     placed = []
@@ -1787,12 +1726,8 @@ def _segment_length(segment):
 
 def _sample_subpath_points(segments, is_closed, max_step=8.0,
                            min_steps=4, max_steps=64):
-    """Sample segments into a polygon outline.
-
-    The step is in the same units as the segments, so a curve covering many
-    pixels gets more points than a small one instead of always using the same
-    count. Straight segments only contribute their endpoints.
-    """
+    """Polygon outline of a subpath; step is in segment units, so long
+    curves get more points. Straight segments contribute endpoints only."""
     pts = []
     for index, segment in enumerate(segments):
         if _is_straight(segment):
@@ -1815,11 +1750,8 @@ def _sample_subpath_points(segments, is_closed, max_step=8.0,
 
 
 def _miter_offset(n1, n2, half_w, linejoin, miter_limit):
-    """Offset vector at a vertex: the miter bisector, clamped by the limit.
-
-    Round and bevel joins fall back to the plain half-width, which leaves a
-    flat corner (approximation documented in the README).
-    """
+    """Miter bisector offset at a vertex, clamped by the limit; round and
+    bevel joins fall back to half-width (flat corner approximation)."""
     bx, by = n1[0] + n2[0], n1[1] + n2[1]
     blen = math.hypot(bx, by)
     if blen < 1e-6:
@@ -1903,6 +1835,7 @@ def _build_stroke_polygons(pts, width, is_closed, linecap="butt", linejoin="mite
         left_pts[-1] = (left_pts[-1][0] + tx1 * half_w, left_pts[-1][1] + ty1 * half_w)
         right_pts[-1] = (right_pts[-1][0] + tx1 * half_w, right_pts[-1][1] + ty1 * half_w)
     elif linecap == "round":
+        # Half-circle cap approximated by 6 points.
         ang_end = math.atan2(left_pts[-1][1] - p_end[1], left_pts[-1][0] - p_end[0])
         for s in range(1, 7):
             a = ang_end - math.pi * (s / 7.0)
@@ -1916,15 +1849,12 @@ def _build_stroke_polygons(pts, width, is_closed, linecap="butt", linejoin="mite
 
 
 # ==============================================================================
-# 3. NUKE CURVE TREE
+# 3. NUKE TREE
 # ==============================================================================
 
 def _bezier_points(segments, to_nuke):
-    """Build closed control points from a closed list of segments.
-
-    The left tangent of a point comes from the second control point of the
-    previous segment, which is why the segment list has to be closed.
-    """
+    """Closed control points; each left tangent comes from the previous
+    segment's second control point, so the list must be closed."""
     points = []
     for index, segment in enumerate(segments):
         center = to_nuke(segment.start[0], segment.start[1])
@@ -1977,13 +1907,11 @@ def _shape_descriptor(points, name, color_rgb, opacity, blend_mode=0.0,
 def _layer_descriptor(name, opacity=1.0):
     return {"kind": "layer", "name": name, "opacity": opacity, "children": []}
 
-# The tree is described first and built afterwards. Nuke's Layer.insert()
-# leaves the curve knob in a state where creating another shape segfaults,
-# so child order has to come from appending in the right order rather than
-# from inserting at the front.
+# Layer.insert() leaves the curve knob in a state where creating the next
+# rp.Shape segfaults; build by append only.
 def _materialize(descriptor, parent_layer, curves_knob, open_shapes):
-    # Nuke composites the last child of a layer first, while the descriptor
-    # children are in paint order from bottom to top, so walk backwards.
+    # Nuke composites the last child first; descriptor children are in paint
+    # order bottom to top, so walk backwards.
     for child in reversed(descriptor["children"]):
         if child["kind"] == "layer":
             layer = rp.Layer(curves_knob)
@@ -2005,9 +1933,8 @@ def _materialize(descriptor, parent_layer, curves_knob, open_shapes):
 
         attributes = shape.getAttributes()
         attributes.set("opc", child["opacity"])
-        # Feather off. A new control point leaves featherCenter at the
-        # origin, which is an absolute position rather than an offset, so
-        # an enabled feather throws its curve into the corner of the frame.
+        # featherCenter defaults to the origin as an absolute position, not
+        # an offset: an enabled feather throws the curve into the frame corner.
         attributes.set("fo", 0.0)
         if child["color"] is not None:
             attributes.set("r", child["color"][0])
@@ -2021,17 +1948,15 @@ def _materialize(descriptor, parent_layer, curves_knob, open_shapes):
 
 
 # ==============================================================================
-# 4. CONVERSION INTO A NUKE ROTO NODE
+# 4. CONVERSION
 # ==============================================================================
 
-# Elements the walk skips entirely. Subtrees like defs carry content that
-# only <use> references bring into the document.
+# Skipped subtrees; defs content enters the document only through <use>.
 _SKIPPED_TAGS = frozenset((
     "defs", "style", "title", "desc", "metadata", "clipPath", "mask",
 ))
 
-# Style properties whose features cannot be converted, with the one message
-# each. Checked in order, so the warning order stays stable.
+# Unsupported style features, one message each; tuple order fixes warning order.
 _UNSUPPORTED_STYLE_PROPS = (
     (("clip-path", "mask"),
      "clipping and masking are not supported; shapes are not clipped"),
@@ -2040,16 +1965,11 @@ _UNSUPPORTED_STYLE_PROPS = (
 
 
 class _Conversion:
-    """State of one SVG walk: styles, ids, viewport, modes, naming, progress.
-
-    Everything the walk and the emit functions need travels in here instead
-    of being captured by closures, so they stay module-level and testable.
-    """
+    """State of one SVG walk: styles, ids, viewport, modes, naming, progress."""
 
     def __init__(self, root, viewport, hole_mode, stroke_mode, progress):
         self.viewport = viewport
         self.css_rules = _parse_css_styles(root)
-        # Element lookup by id, used to resolve <use href="#...">
         self.id_map = {el.get("id"): el for el in root.iter() if el.get("id")}
         self.hole_mode = hole_mode
         self.stroke_mode = stroke_mode
@@ -2091,7 +2011,6 @@ def _emit_shape(conv, elem, tag_name, parent_desc, cur_mat, style):
     if not raw_subpaths:
         return
 
-    # Apply the accumulated transform to every segment
     subpaths_data = []
     for segments, is_closed in raw_subpaths:
         transformed = [
@@ -2188,8 +2107,8 @@ def _holes_by_parent(contours, classification, base_name):
 
 
 def _contour_fills(conv, base_name, subpaths_data, contours, classification, paint):
-    """One shape per painted region, with its holes walked into it, so a hole
-    lets whatever is painted below show through."""
+    """One shape per painted region with its holes banded in, so a hole
+    shows whatever is painted below."""
     painted, holes_by_parent = _holes_by_parent(contours, classification, base_name)
     order = sorted(painted, key=lambda item: classification[item][1])
     fills = []
@@ -2212,9 +2131,8 @@ def _contour_fills(conv, base_name, subpaths_data, contours, classification, pai
 
 
 def _subtract_fills(conv, base_name, subpaths_data, classification, paint):
-    """Each contour is its own shape and a hole subtracts itself from
-    everything already composited, so the contours run from the outermost
-    one inwards."""
+    """One shape per contour; holes subtract via minus blend from everything
+    composited before them, so contours run outermost first."""
     order = sorted(range(len(subpaths_data)),
                    key=lambda index: classification[index][1])
     fills = []
@@ -2260,9 +2178,8 @@ def _emit_fill(conv, children, base_name, subpaths_data, style, paint):
 
 
 def _spline_strokes(conv, base_name, subpaths_data, paint):
-    """The centreline straight from the SVG, drawn as an open spline with a
-    width. The joins and caps are then Nuke's own, so the stroke options
-    from the SVG are ignored."""
+    """Centreline as an open spline with width; joins and caps are Nuke's,
+    the SVG stroke options are ignored."""
     stroke_shapes = []
     for index, entry in enumerate(subpaths_data):
         if not entry["segments"]:
@@ -2353,23 +2270,21 @@ def _target_node(svg_path, node_class, reuse_selection):
 def svg_to_nuke_roto(svg_path=None, node_class="Roto", fit_mode="none",
                      flip_y=True, reuse_selection=True,
                      hole_mode="subtract", stroke_mode="outline"):
-    """Convert an SVG file into a Nuke Roto node and return the node.
+    """Convert an SVG file into a Roto node.
 
-    svg_path         file to read, a file dialog is shown when it is omitted
-    node_class       "Roto" or "RotoPaint", ignored when reusing a selection
-    fit_mode         "none" for one SVG unit per pixel, or "contain", "cover"
-                     and "stretch" to map the viewBox onto the node format
-    flip_y           mirror the Y axis, which SVG needs because it counts down
-    reuse_selection  add shapes to the selected Roto instead of creating one
-    stroke_mode      "outline" expands strokes into filled outlines;
-                     "spline" keeps the centreline and draws it as an open
-                     spline with a width, which is far lighter but leaves the
-                     joins and caps to Nuke; "none" drops strokes entirely
-    hole_mode        "contour" walks each hole into the contour that contains
-                     it, so the hole shows whatever is painted below, which is
-                     what an SVG does; "subtract" cuts holes with the minus
-                     blend mode instead, which also removes everything
-                     composited before them
+    Args:
+        svg_path: file to read; a file dialog opens when omitted.
+        node_class: "Roto" or "RotoPaint"; ignored when a selection is reused.
+        fit_mode: "none" (1 SVG unit = 1 px), "contain", "cover", "stretch".
+        flip_y: mirror the Y axis (SVG counts downwards).
+        reuse_selection: add to the selected Roto when exactly one is selected.
+        stroke_mode: "outline" (filled contours), "spline" (centreline with
+            width, joins and caps left to Nuke), "none".
+        hole_mode: "subtract" (minus blend per hole) or "contour" (holes
+            banded into their contour).
+
+    Returns:
+        nuke.Node, or None when the file dialog is cancelled.
     """
     if not svg_path:
         svg_path = nuke.getFilename("Select an SVG file", "*.svg")
@@ -2412,7 +2327,11 @@ def svg_to_nuke_roto(svg_path=None, node_class="Roto", fit_mode="none",
 
 
 def svg_to_roto():
-    """Menu entry point: pick a file, convert it and report problems."""
+    """Menu entry point: file dialog, conversion, failure and warning report.
+
+    Returns:
+        nuke.Node, or None on cancellation or failure.
+    """
     try:
         node = svg_to_nuke_roto()
     except Exception as error:
