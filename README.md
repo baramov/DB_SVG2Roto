@@ -7,7 +7,7 @@ A toolset for Foundry Nuke. Converts SVG files into editable Roto shapes.
 ## Core Features
 
 - **Full path support:** `<path>`, `<rect>` (including rounded corners), `<circle>`, `<ellipse>`, `<line>`, `<polyline>` and `<polygon>`. Path data covers `M L H V C S Q T A Z` in both absolute and relative form, with implicit command repetition, concatenated numbers and minified arc flags such as `a40 20 0 01160 0`.
-- **Real holes:** each painted region of a compound path becomes one contour with its holes walked into it, so a hole reveals whatever is painted below instead of cutting through it. Both `fill-rule="nonzero"` (winding direction) and `fill-rule="evenodd"` (nesting depth) are honoured.
+- **Real holes:** every contour of a compound path becomes its own shape, and a hole carries the `minus` blend mode so it subtracts itself out of the matte. Both `fill-rule="nonzero"` (winding direction) and `fill-rule="evenodd"` (nesting depth) are honoured. `hole_mode="contour"` offers the other reading instead: a hole is walked into the contour around it, which reveals the element below but leaves a visible cut in the outline.
 - **Document structure:** nested `<g>` elements become layers, `transform` (translate, scale, rotate, skew, matrix) is baked into the points, `<use>` resolves references through both `href` and `xlink:href` including groups inside `<defs>`, and overlapping elements keep their paint order.
 - **Styling:** `<style>` blocks with tag, class and id selectors, inline `style`, presentation attributes, inheritance, `opacity`, `fill-opacity`, `stroke-opacity`, `display: none` and `visibility: hidden`. All 147 SVG 1.1 colour keywords plus `#rgb`, `#rgba`, `#rrggbb`, `#rrggbbaa`, `rgb()`, `rgba()`, `hsl()` and `hsla()` with per component percentages.
 - **Strokes:** expanded into filled outlines, honouring `stroke-width` and `stroke-linecap`, where a closed subpath produces a proper ring. `stroke-linejoin` is approximated: the miter limit is respected, but round and bevel joins become flat corners.
@@ -65,7 +65,7 @@ print(db_svg2roto.get_warnings())
 ## Limitations
 
 - `clipPath`, `mask`, `filter`, gradients, patterns, `text`, embedded images, `foreignObject`, `<symbol>` and `stroke-dasharray` are not converted. The geometry that can be converted is still converted, and a warning names each missing feature.
-- A hole that is not fully inside its contour makes the contour self-intersect and it may fill incorrectly. This only happens with partly overlapping subpaths under `fill-rule="evenodd"`, and a warning is reported.
+- A hole that is not fully inside its contour is not handled properly, and a warning is reported. With `hole_mode="subtract"` the matte goes negative around it, with `"contour"` the contour self-intersects and may fill incorrectly. This only happens with partly overlapping subpaths under `fill-rule="evenodd"`.
 - Strokes are always outlines. An open spline in Nuke renders as a one pixel hairline regardless of its width attributes, so it cannot carry an SVG stroke width.
 - `transform` matrices are baked into control point positions, which keeps the geometry exact but means the shape has no editable transform left.
 - Shapes are always closed, because Nuke gives no reliable way to make a roto shape open.
@@ -83,7 +83,7 @@ python3 tests/run_tests.py --case=hole_evenodd --dump
 python3 tests/run_tests.py --nuke=/Applications/Nuke17.0v4/Nuke17.0v4.app/Contents/MacOS/Nuke17.0
 ```
 
-The driver locates Nuke from `--nuke`, then `NUKE_BIN`, then `nuke` on `PATH`, then the newest installed macOS application bundle. Each fixture checks control point positions, tangents, shape attributes, rendered alpha samples taken through `Node.sample()`, expected warnings, and that every command registered in `menu.py` points at a function that exists.
+The driver locates Nuke from `--nuke`, then `NUKE_BIN`, then `nuke` on `PATH`, then the newest installed macOS application bundle. Each fixture checks control point positions, tangents, shape attributes, feather centres, rendered alpha and colour samples taken through `Node.sample()`, expected warnings, and that every command registered in `menu.py` points at a function that exists.
 
 ---
 

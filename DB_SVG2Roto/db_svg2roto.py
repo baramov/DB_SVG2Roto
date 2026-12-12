@@ -1809,8 +1809,12 @@ def svg_to_nuke_roto(svg_path=None, node_class="Roto", fit_mode="none",
             classification = _classify_contours(contours, fill_rule)
 
             if _holes_overflow(contours, classification):
-                _warn("%s: a hole is not fully inside its outline, so the matte "
-                      "may go negative around it" % base_name)
+                if hole_mode == "contour":
+                    _warn("%s: a hole is not fully inside its outline, so the "
+                          "shape may fill incorrectly" % base_name)
+                else:
+                    _warn("%s: a hole is not fully inside its outline, so the "
+                          "matte may go negative around it" % base_name)
 
             if hole_mode == "contour":
                 # One contour per painted region, with its holes walked into
