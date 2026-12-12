@@ -66,7 +66,7 @@ print(db_svg2roto.get_warnings())
 
 - `clipPath`, `mask`, `filter`, gradients, patterns, `text`, embedded images, `foreignObject`, `<symbol>` and `stroke-dasharray` are not converted. The geometry that can be converted is still converted, and a warning names each missing feature.
 - A hole that is not fully inside its contour is not handled properly, and a warning is reported. With `hole_mode="subtract"` the matte goes negative around it, with `"contour"` the contour self-intersects and may fill incorrectly. This only happens with partly overlapping subpaths under `fill-rule="evenodd"`.
-- Strokes are always outlines. An open spline in Nuke renders as a one pixel hairline regardless of its width attributes, so it cannot carry an SVG stroke width.
+- Strokes are expanded into filled outlines rather than kept as open splines. Nuke does render open splines with a width, but the open state only survives in the serialised curve flags, so it has to be written into the shape after it is built.
 - `transform` matrices are baked into control point positions, which keeps the geometry exact but means the shape has no editable transform left.
 - Shapes are always closed, because Nuke gives no reliable way to make a roto shape open.
 
