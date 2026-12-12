@@ -1,16 +1,15 @@
-import os
 import sys
-import nuke
-import nukescripts
-import db_svg2roto
 
 sys.dont_write_bytecode = True
+
+import nuke
 
 # setup top menu
 toolbar = nuke.menu("Nuke")
 db_tools_menu = toolbar.addMenu("DB Tools")
-db_backdrop_menu = db_tools_menu.addMenu("DB SVG 2 Roto")
+db_svg2roto_menu = db_tools_menu.addMenu("DB SVG 2 Roto")
 
 # add menu items
-db_backdrop_menu.addCommand(
-    'SVG 2 Roto', 'db_svg2roto.function()', shortcutContext=2)
+import db_svg2roto
+db_svg2roto_menu.addCommand(
+    'SVG 2 Roto', 'db_svg2roto.svg_to_roto()', shortcutContext=2)

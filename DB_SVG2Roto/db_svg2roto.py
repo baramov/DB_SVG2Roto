@@ -1,6 +1,7 @@
 import os
 import re
 import math
+import traceback
 import xml.etree.ElementTree as ET
 import nuke
 import nuke.rotopaint as rp
@@ -31,6 +32,49 @@ def get_warnings():
 
 def _reset_warnings():
     del _warnings[:]
+
+
+class _Progress(object):
+    """Best effort conversion progress, safe to use outside the GUI."""
+
+    def __init__(self, title, total):
+        self.total = max(1, total)
+        self.done = 0
+        self.task = None
+        try:
+            self.task = nuke.ProgressTask(title)
+            self.task.setProgress(0)
+        except Exception:
+            self.task = None
+
+    def step(self, message=None):
+        if self.task is None:
+            return
+        self.done += 1
+        try:
+            self.task.setProgress(min(99, int(100.0 * self.done / self.total)))
+            if message:
+                self.task.setMessage(message)
+        except Exception:
+            self.task = None
+
+    def finish(self):
+        task = self.task
+        self.task = None
+        if task is not None:
+            try:
+                del task
+            except Exception:
+                pass
+
+
+_SHAPE_TAGS = frozenset((
+    "path", "rect", "circle", "ellipse", "line", "polyline", "polygon",
+))
+
+
+def _count_shape_elements(root):
+    return sum(1 for elem in root.iter() if elem.tag.split("}")[-1] in _SHAPE_TAGS)
 
 
 # ==============================================================================
@@ -1079,14 +1123,22 @@ def _build_stroke_polygons(pts, width, is_closed, linecap="butt", linejoin="mite
 # 3. CONVERSION INTO A NUKE ROTO NODE
 # ==============================================================================
 
-def svg_to_nuke_roto(svg_path=None, fit_mode="contain", flip_y=True, expand_strokes=True):
-    """
-    Standalone SVG -> Nuke Roto converter (no external libraries).
+def svg_to_nuke_roto(svg_path=None, node_class="Roto", fit_mode="none",
+                     flip_y=True, expand_strokes=True, reuse_selection=True):
+    """Convert an SVG file into a Nuke Roto node and return the node.
+
+    svg_path         file to read, a file dialog is shown when it is omitted
+    node_class       "Roto" or "RotoPaint", ignored when reusing a selection
+    fit_mode         "none" for one SVG unit per pixel, or "contain", "cover"
+                     and "stretch" to map the viewBox onto the node format
+    flip_y           mirror the Y axis, which SVG needs because it counts down
+    expand_strokes   convert strokes into filled outlines
+    reuse_selection  add shapes to the selected Roto instead of creating one
     """
     if not svg_path:
         svg_path = nuke.getFilename("Select an SVG file", "*.svg")
         if not svg_path:
-            return
+            return None
 
     _reset_warnings()
     tree = ET.parse(svg_path)
@@ -1109,10 +1161,17 @@ def svg_to_nuke_roto(svg_path=None, fit_mode="contain", flip_y=True, expand_stro
         svg_h = _parse_length(root.get("height"), svg_h, svg_h)
 
     selected = nuke.selectedNodes()
-    if selected and selected[0].Class() in ("Roto", "RotoPaint"):
+    node = None
+    if (reuse_selection and len(selected) == 1
+            and selected[0].Class() in ("Roto", "RotoPaint")):
         node = selected[0]
-    else:
-        node = nuke.createNode("Roto")
+
+    if node is None:
+        if node_class not in ("Roto", "RotoPaint"):
+            _warn("unknown node class %r; using Roto" % node_class)
+            node_class = "Roto"
+        node = nuke.createNode(node_class)
+        node["label"].setValue("SVG: %s" % os.path.basename(svg_path))
 
     fmt = node.format() if node.format() else nuke.root().format()
     target_w = float(fmt.width())
@@ -1155,6 +1214,8 @@ def svg_to_nuke_roto(svg_path=None, fit_mode="contain", flip_y=True, expand_stro
     base_layer = rp.Layer(curves_knob)
     base_layer.name = os.path.basename(svg_path)
     root_layer.append(base_layer)
+
+    progress = _Progress("DB SVG2Roto", _count_shape_elements(root))
 
     counter = [1]
 
@@ -1308,6 +1369,7 @@ def svg_to_nuke_roto(svg_path=None, fit_mode="contain", flip_y=True, expand_stro
         final_stroke_op = base_op * stroke_op * (stroke_rgba[3] if has_stroke else 0.0)
 
         base_name = elem.get("id") or unique_name("Path")
+        progress.step(base_name)
 
         # 1. Fill
         if has_fill and final_fill_op > 0.0:
@@ -1391,9 +1453,32 @@ def svg_to_nuke_roto(svg_path=None, fit_mode="contain", flip_y=True, expand_stro
                     stroke_rgb, final_stroke_op))
 
     root_style = _get_computed_style(root, {}, css_rules)
-    walk_element(root, base_layer, IDENTITY_MATRIX, root_style)
+    try:
+        walk_element(root, base_layer, IDENTITY_MATRIX, root_style)
+    finally:
+        progress.finish()
     curves_knob.changed()
+    return node
+
+
+def svg_to_roto():
+    """Menu entry point: pick a file, convert it and report problems."""
+    try:
+        node = svg_to_nuke_roto()
+    except Exception as error:
+        traceback.print_exc()
+        nuke.message("DB SVG2Roto failed:\n\n%s" % error)
+        return None
+
+    if node is None:
+        return None
+
+    problems = get_warnings()
+    if problems:
+        nuke.message("DB SVG2Roto finished with %d warning(s):\n\n%s"
+                     % (len(problems), "\n".join("- " + item for item in problems)))
+    return node
 
 
 if __name__ == "__main__":
-    svg_to_nuke_roto(fit_mode="contain", expand_strokes=True)
+    svg_to_roto()

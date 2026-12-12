@@ -14,6 +14,7 @@ Every file in tests/svg must have a matching entry in CASES.
 
 import inspect
 import os
+import re
 import sys
 import traceback
 
@@ -212,6 +213,14 @@ CASES = {
         "samples": [(100, 195, 1.0), (100, 100, 0.0)],
     },
 
+    "rotopaint_node": {
+        "format": (200, 200),
+        "options": {"node_class": "RotoPaint"},
+        "node_class": "RotoPaint",
+        "shape_count": 1,
+        "samples": [(100, 100, 1.0)],
+    },
+
     # C and S. The S control point is the reflection of the previous one.
     # The straight closing edge has no handles, hence the zero tangents.
     "curve_cubic": {
@@ -407,6 +416,23 @@ def check_samples(node, samples, problems):
                             % (x, y, want, got))
 
 
+def check_menu_commands(problems):
+    """Verify that menu.py only registers commands that actually exist."""
+    menu_path = os.path.join(MODULE_DIR, "menu.py")
+    if not os.path.isfile(menu_path):
+        return
+    source = open(menu_path, encoding="utf-8").read()
+    pattern = r"addCommand\(\s*['\"][^'\"]+['\"]\s*,\s*['\"]([^'\"]+)['\"]"
+    for command in re.findall(pattern, source):
+        match = re.match(r"^(\w+)\.(\w+)\(\)$", command.strip())
+        if not match or match.group(1) != "db_svg2roto":
+            continue
+        function_name = match.group(2)
+        if not callable(getattr(db_svg2roto, function_name, None)):
+            problems.append("menu.py runs db_svg2roto.%s(), which does not exist"
+                            % function_name)
+
+
 def dump_tree(node):
     def walk(layer, depth):
         for index in range(len(layer)):
@@ -475,6 +501,9 @@ def main(argv):
     problems = []
     shapes = iter_shapes(node["curves"].rootLayer)
 
+    if "node_class" in case and node.Class() != case["node_class"]:
+        problems.append("node class: expected %s, got %s"
+                        % (case["node_class"], node.Class()))
     if "shape_count" in case and len(shapes) != case["shape_count"]:
         problems.append("shape count: expected %d, got %d"
                         % (case["shape_count"], len(shapes)))
@@ -488,6 +517,8 @@ def main(argv):
             if not any(fragment in message for message in recorded):
                 problems.append("expected a warning containing %r, got %r"
                                 % (fragment, recorded))
+
+    check_menu_commands(problems)
 
     if problems:
         print("CASE %s: FAIL" % case_name)
