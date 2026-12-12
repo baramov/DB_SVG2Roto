@@ -12,7 +12,7 @@ A toolset for Foundry Nuke. Converts SVG files into editable Roto shapes.
 - **Styling:** `<style>` blocks with tag, class and id selectors, inline `style`, presentation attributes, inheritance, `opacity`, `fill-opacity`, `stroke-opacity`, `display: none` and `visibility: hidden`. All 147 SVG 1.1 colour keywords plus `#rgb`, `#rgba`, `#rrggbb`, `#rrggbbaa`, `rgb()`, `rgba()`, `hsl()` and `hsla()` with per component percentages.
 - **Strokes:** expanded into filled outlines by default, honouring `stroke-width` and `stroke-linecap`, where a closed subpath produces a proper ring. `stroke-linejoin` is approximated: the miter limit is respected, but round and bevel joins become flat corners. `stroke_mode="spline"` keeps the centreline as an open spline with a width instead, which is far lighter to work with and lets Nuke draw the joins.
 - **Placement:** one SVG unit per pixel by default, or `contain`, `cover` and `stretch` to map the viewBox onto the node format. `preserveAspectRatio` alignment is honoured.
-- **Robustness:** malformed path data stops with a warning instead of raising or hanging, and features that cannot be converted are reported rather than silently dropped.
+- **Robustness:** malformed path data stops with a warning instead of raising or hanging, invalid colours fall back to black with a warning, and features that cannot be converted are reported rather than silently dropped.
 
 ---
 
