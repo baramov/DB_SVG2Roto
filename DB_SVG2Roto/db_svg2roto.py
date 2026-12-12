@@ -72,6 +72,16 @@ _SHAPE_TAGS = frozenset((
     "path", "rect", "circle", "ellipse", "line", "polyline", "polygon",
 ))
 
+# Elements that carry content the converter cannot express. One message each so
+# that repeated elements collapse into a single warning.
+_UNSUPPORTED_TAGS = {
+    "text": "text is not converted",
+    "tspan": "text is not converted",
+    "image": "embedded images are not converted",
+    "foreignObject": "foreignObject content is not converted",
+    "symbol": "symbol elements are not converted",
+}
+
 
 def _count_shape_elements(root):
     return sum(1 for elem in root.iter() if elem.tag.split("}")[-1] in _SHAPE_TAGS)
@@ -1295,12 +1305,22 @@ def svg_to_nuke_roto(svg_path=None, node_class="Roto", fit_mode="none",
         if tag_name in ("defs", "style", "title", "desc", "metadata", "clipPath", "mask"):
             return
 
+        unsupported = _UNSUPPORTED_TAGS.get(tag_name)
+        if unsupported:
+            _warn("%s; the element was skipped" % unsupported)
+            return
+
         style = _get_computed_style(elem, parent_style, css_rules)
         # display:none hides the whole subtree, visibility only this element,
         # because a child is allowed to switch it back to visible.
         if (style.get("display") or "").strip() == "none":
             return
         hidden = (style.get("visibility") or "").strip() in ("hidden", "collapse")
+
+        if style.get("clip-path") or style.get("mask"):
+            _warn("clipping and masking are not supported; shapes are not clipped")
+        if style.get("filter"):
+            _warn("filters are not supported; the effect is omitted")
 
         local_mat = _parse_transform(elem.get("transform"))
         cur_mat = _mat_mul(parent_mat, local_mat)
@@ -1435,6 +1455,10 @@ def svg_to_nuke_roto(svg_path=None, node_class="Roto", fit_mode="none",
                 miter_limit = float(style.get("stroke-miterlimit", 4.0))
             except ValueError:
                 miter_limit = 4.0
+
+            dash_array = (style.get("stroke-dasharray") or "none").strip().lower()
+            if dash_array not in ("none", ""):
+                _warn("dashed strokes are not supported; the stroke is drawn solid")
 
             stroke_container = rp.Layer(curves_knob)
             stroke_container.name = "%s_Stroke" % base_name

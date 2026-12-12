@@ -320,6 +320,24 @@ CASES = {
         "samples": [(100, 90, 1.0), (100, 10, 1.0), (100, 50, 0.0)],
     },
 
+    # Everything the converter cannot express should survive as geometry and
+    # report a warning instead of failing: gradients, clipping, text, dashes
+    # and a <use> that points at a group inside <defs>.
+    "stress": {
+        "format": (200, 200),
+        "shape_count": 5,
+        "warnings": [
+            "paint servers such as gradients",
+            "clipping and masking are not supported",
+            "text is not converted",
+            "dashed strokes are not supported",
+        ],
+        "samples": [
+            (40, 70, 1.0), (150, 160, 1.0), (150, 80, 1.0),
+            (120, 40, 1.0), (150, 40, 1.0), (100, 100, 0.0),
+        ],
+    },
+
     # A closed stroke has to become a ring: outer loop minus inner loop.
     "stroke_ring": {
         "format": (200, 200),
