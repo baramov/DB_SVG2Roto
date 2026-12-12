@@ -207,19 +207,23 @@ _UNSUPPORTED_TAGS = {
 }
 
 
-def _prepend(layer, items):
-    """Insert items at the start of a layer, keeping their relative order.
-
-    Nuke composites the last child of a layer first, which means a child list
-    is stored in reverse paint order. Building each element's shapes at the
-    front of its parent is what keeps overlapping elements in document order.
-    """
-    for offset, item in enumerate(items):
-        layer.insert(offset, item)
-
-
 def _count_shape_elements(root):
-    return sum(1 for elem in root.iter() if elem.tag.split("}")[-1] in _SHAPE_TAGS)
+    """Count the shapes the walk is going to visit, for the progress bar.
+
+    Subtrees that walk_element skips are left out, so the number is only an
+    approximation for <use> references, which the counter does not follow.
+    """
+    total = 0
+    stack = [root]
+    while stack:
+        element = stack.pop()
+        tag = element.tag.split("}")[-1]
+        if tag in ("defs", "clipPath", "mask"):
+            continue
+        if tag in _SHAPE_TAGS:
+            total += 1
+        stack.extend(element)
+    return total
 
 
 # ==============================================================================
@@ -359,9 +363,9 @@ def _parse_color(color_str):
             channels = [_clamp01(value / 100.0 if is_percentage else value / 255.0)
                         for value, is_percentage in parts[:3]]
         else:
-            hue, is_percentage = parts[0]
-            saturation = parts[1][0] / 100.0
-            lightness = parts[2][0] / 100.0
+            hue = parts[0][0]
+            saturation = parts[1][0] / 100.0 if parts[1][1] else parts[1][0]
+            lightness = parts[2][0] / 100.0 if parts[2][1] else parts[2][0]
             channels = list(_hsl_to_rgb(hue, _clamp01(saturation), _clamp01(lightness)))
         alpha = 1.0
         if len(parts) >= 4:
@@ -1542,7 +1546,7 @@ def _build_stroke_polygons(pts, width, is_closed, linecap="butt", linejoin="mite
 # ==============================================================================
 
 def svg_to_nuke_roto(svg_path=None, node_class="Roto", fit_mode="none",
-                     flip_y=True, expand_strokes=True, reuse_selection=True,
+                     flip_y=True, reuse_selection=True,
                      hole_mode="subtract", stroke_mode="outline"):
     """Convert an SVG file into a Nuke Roto node and return the node.
 
@@ -1551,12 +1555,11 @@ def svg_to_nuke_roto(svg_path=None, node_class="Roto", fit_mode="none",
     fit_mode         "none" for one SVG unit per pixel, or "contain", "cover"
                      and "stretch" to map the viewBox onto the node format
     flip_y           mirror the Y axis, which SVG needs because it counts down
-    expand_strokes   convert strokes into filled outlines
     reuse_selection  add shapes to the selected Roto instead of creating one
     stroke_mode      "outline" expands strokes into filled outlines;
                      "spline" keeps the centreline and draws it as an open
                      spline with a width, which is far lighter but leaves the
-                     joins and caps to Nuke
+                     joins and caps to Nuke; "none" drops strokes entirely
     hole_mode        "contour" walks each hole into the contour that contains
                      it, so the hole shows whatever is painted below, which is
                      what an SVG does; "subtract" cuts holes with the minus
@@ -1572,7 +1575,7 @@ def svg_to_nuke_roto(svg_path=None, node_class="Roto", fit_mode="none",
     if hole_mode not in ("subtract", "contour"):
         _warn("unknown hole mode %r; using 'subtract'" % hole_mode)
         hole_mode = "subtract"
-    if stroke_mode not in ("outline", "spline"):
+    if stroke_mode not in ("outline", "spline", "none"):
         _warn("unknown stroke mode %r; using 'outline'" % stroke_mode)
         stroke_mode = "outline"
     tree = ET.parse(svg_path)
@@ -1874,12 +1877,11 @@ def svg_to_nuke_roto(svg_path=None, node_class="Roto", fit_mode="none",
             classification = _classify_contours(contours, fill_rule)
 
             if _holes_overflow(contours, classification):
-                if hole_mode == "contour":
-                    _warn("%s: a hole is not fully inside its outline, so the "
-                          "shape may fill incorrectly" % base_name)
-                else:
-                    _warn("%s: a hole is not fully inside its outline, so the "
-                          "matte may go negative around it" % base_name)
+                consequence = ("the shape may fill incorrectly"
+                               if hole_mode == "contour"
+                               else "the matte may go negative around it")
+                _warn("%s: a hole is not fully inside its outline, so %s"
+                      % (base_name, consequence))
 
             if hole_mode == "contour":
                 # One contour per painted region, with its holes walked into
@@ -1944,14 +1946,8 @@ def svg_to_nuke_roto(svg_path=None, node_class="Roto", fit_mode="none",
                     children.extend(fills)
 
         # 2. Outline stroke, painted over the fill
-        if expand_strokes and has_stroke and stroke_w > 0.0 and final_stroke_op > 0.0:
-            linecap = style.get("stroke-linecap", "butt")
-            linejoin = style.get("stroke-linejoin", "miter")
-            try:
-                miter_limit = float(style.get("stroke-miterlimit", 4.0))
-            except ValueError:
-                miter_limit = 4.0
-
+        if (stroke_mode != "none" and has_stroke and stroke_w > 0.0
+                and final_stroke_op > 0.0):
             dash_array = (style.get("stroke-dasharray") or "none").strip().lower()
             if dash_array not in ("none", ""):
                 _warn("dashed strokes are not supported; the stroke is drawn solid")
@@ -1972,6 +1968,12 @@ def svg_to_nuke_roto(svg_path=None, node_class="Roto", fit_mode="none",
                         open_width=stroke_w,
                     ))
             else:
+                linecap = style.get("stroke-linecap", "butt")
+                linejoin = style.get("stroke-linejoin", "miter")
+                try:
+                    miter_limit = float(style.get("stroke-miterlimit", 4.0))
+                except ValueError:
+                    miter_limit = 4.0
                 for index, entry in enumerate(subpaths_data):
                     polygon = entry["polygon"]
                     if len(polygon) < 2:

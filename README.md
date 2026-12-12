@@ -56,9 +56,8 @@ print(db_svg2roto.get_warnings())
 | `node_class` | `"Roto"` | `"Roto"` or `"RotoPaint"`. Ignored when a selection is reused. |
 | `fit_mode` | `"none"` | `"none"` for one SVG unit per pixel, `"contain"`, `"cover"` or `"stretch"` to map the viewBox onto the node format. |
 | `flip_y` | `True` | Mirror the Y axis, which SVG needs because it counts downwards. |
-| `expand_strokes` | `True` | Convert strokes into filled outlines. |
 | `reuse_selection` | `True` | Add shapes to the selected Roto instead of creating a node. An existing node is only reused when exactly one is selected. |
-| `stroke_mode` | `"outline"` | `"outline"` expands strokes into filled contours. `"spline"` keeps the centreline and draws it as an open spline with a width, which needs far fewer points but leaves joins and caps to Nuke. |
+| `stroke_mode` | `"outline"` | `"outline"` expands strokes into filled contours. `"spline"` keeps the centreline and draws it as an open spline with a width, which needs far fewer points but leaves joins and caps to Nuke. `"none"` drops strokes. |
 | `hole_mode` | `"subtract"` | `"subtract"` cuts holes with the minus blend mode, which keeps every contour as its own editable shape but also removes everything composited before the hole, so layered artwork flattens. `"contour"` walks each hole into the contour containing it instead, which preserves layering at the cost of a visible cut in the shape outline. |
 
 ---
