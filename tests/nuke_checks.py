@@ -145,7 +145,7 @@ CASES = {
 
     "hole_evenodd": {
         "format": (200, 200),
-        "shape_count": 1,
+        "shape_count": 2,
         "samples": [(30, 30, 1.0), (100, 100, 0.0)],
     },
 
@@ -157,7 +157,7 @@ CASES = {
 
     "hole_nested3": {
         "format": (200, 200),
-        "shape_count": 2,
+        "shape_count": 3,
         "samples": [(30, 30, 1.0), (65, 65, 0.0), (100, 100, 1.0)],
     },
 
@@ -167,7 +167,7 @@ CASES = {
     # expected, the samples below avoid the broken region.
     "hole_overflow": {
         "format": (300, 300),
-        "shape_count": 1,
+        "shape_count": 2,
         "warnings": ["a hole is not fully inside its outline"],
     },
 
@@ -331,6 +331,20 @@ CASES = {
         "samples": [(100, 90, 1.0), (100, 10, 1.0), (100, 50, 0.0)],
     },
 
+    # Same drawing as "backdrop" but with holes walked into the contour, so
+    # the hole reveals the white square below it instead of cutting it away.
+    "backdrop_contour": {
+        "format": (200, 200),
+        "output": "rgba",
+        "options": {"hole_mode": "contour"},
+        "shape_count": 2,
+        "colors": [
+            (30, 30, (1.0, 0.8, 0.0)),
+            (100, 100, (1.0, 1.0, 1.0)),
+        ],
+        "samples": [(30, 30, 1.0), (100, 100, 1.0), (5, 5, 1.0)],
+    },
+
     # Later elements have to paint over earlier ones.
     "zorder": {
         "format": (200, 200),
@@ -343,17 +357,18 @@ CASES = {
         ],
     },
 
-    # A hole in the yellow square has to reveal the white backdrop below it,
-    # rather than cut a hole in the whole matte.
+    # Holes subtract from what is already composited, so a hole in the yellow
+    # square also removes the white backdrop below it. That is the documented
+    # trade-off of using the blending mode instead of a bored contour.
     "backdrop": {
         "format": (200, 200),
         "output": "rgba",
-        "shape_count": 2,
+        "shape_count": 3,
         "colors": [
             (30, 30, (1.0, 0.8, 0.0)),
-            (100, 100, (1.0, 1.0, 1.0)),
+            (100, 100, (0.0, 0.0, 0.0)),
         ],
-        "samples": [(30, 30, 1.0), (100, 100, 1.0), (5, 5, 1.0)],
+        "samples": [(30, 30, 1.0), (100, 100, 0.0), (5, 5, 1.0)],
     },
 
     # Everything the converter cannot express should survive as geometry and

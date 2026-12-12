@@ -1021,6 +1021,31 @@ def _order_ring(polygons):
     return second, first
 
 
+# Blend mode that subtracts a shape from what is already composited: "minus"
+# in the Nuke merge enum. A hole has to be composited after the contour that
+# contains it, which is why contours are emitted from the outermost inward.
+_HOLE_BLEND_MODE = 12.0
+
+
+def _rotate_points(points, index):
+    """Rotate a closed polygon so it starts at the given point."""
+    if not points:
+        return []
+    index = index % len(points)
+    return list(points[index:]) + list(points[:index])
+
+
+def _nearest_index(points, target):
+    """Index of the point closest to target, plus the squared distance."""
+    best = 0
+    best_distance = None
+    for index, point in enumerate(points):
+        distance = (point[0] - target[0]) ** 2 + (point[1] - target[1]) ** 2
+        if best_distance is None or distance < best_distance:
+            best, best_distance = index, distance
+    return best, best_distance
+
+
 def _rotate_segments(segments, index):
     """Rotate a closed segment list so it starts at the given segment."""
     if not segments:
@@ -1127,6 +1152,46 @@ def _band_segments(outer, holes):
         segments.extend(_reverse_segments(hole) if flip else hole)
         segments.append(CubicSeg.from_line(hole_start, start))
     return segments
+
+
+def _band_contour(outer, holes):
+    """Build one polygon ring that encloses a region with holes cut out.
+
+    The ring follows the outer boundary, then walks each hole backwards, which
+    is the usual way to write a polygon with holes as a single contour. The
+    reversed winding cancels inside the hole, so the fill rule leaves it empty
+    and whatever was painted below shows through.
+
+    The hole is entered from its closest point, otherwise the connecting cut
+    can cross another loop and the ring fills incorrectly.
+    """
+    ring = list(outer)
+    if not holes:
+        return ring
+
+    outer_positive = _signed_area(outer) > 0
+    bridge = outer[0]
+    ring.append(bridge)
+    for hole in holes:
+        if len(hole) < 3:
+            continue
+        start, _ = _nearest_index(hole, bridge)
+        hole = _rotate_points(hole, start)
+        if outer_positive == (_signed_area(hole) > 0):
+            # Same direction as the outer ring, so flip it to cancel.
+            traversed = list(reversed(hole))
+        else:
+            # Already opposite, just close it.
+            traversed = list(hole) + [hole[0]]
+        ring.append(hole[0])
+        ring.extend(traversed)
+
+    cleaned = []
+    for point in ring:
+        if not cleaned or math.hypot(point[0] - cleaned[-1][0],
+                                      point[1] - cleaned[-1][1]) > 1e-6:
+            cleaned.append(point)
+    return cleaned
 
 
 def _is_straight(segment):
@@ -1268,7 +1333,8 @@ def _build_stroke_polygons(pts, width, is_closed, linecap="butt", linejoin="mite
 # ==============================================================================
 
 def svg_to_nuke_roto(svg_path=None, node_class="Roto", fit_mode="none",
-                     flip_y=True, expand_strokes=True, reuse_selection=True):
+                     flip_y=True, expand_strokes=True, reuse_selection=True,
+                     hole_mode="subtract"):
     """Convert an SVG file into a Nuke Roto node and return the node.
 
     svg_path         file to read, a file dialog is shown when it is omitted
@@ -1278,6 +1344,11 @@ def svg_to_nuke_roto(svg_path=None, node_class="Roto", fit_mode="none",
     flip_y           mirror the Y axis, which SVG needs because it counts down
     expand_strokes   convert strokes into filled outlines
     reuse_selection  add shapes to the selected Roto instead of creating one
+    hole_mode        "subtract" cuts holes with the minus blend mode, which
+                     also removes whatever was composited before them;
+                     "contour" walks each hole into the contour that contains
+                     it, so the hole shows what is painted below but leaves a
+                     visible cut in the contour
     """
     if not svg_path:
         svg_path = nuke.getFilename("Select an SVG file", "*.svg")
@@ -1285,6 +1356,9 @@ def svg_to_nuke_roto(svg_path=None, node_class="Roto", fit_mode="none",
             return None
 
     _reset_warnings()
+    if hole_mode not in ("subtract", "contour"):
+        _warn("unknown hole mode %r; using 'subtract'" % hole_mode)
+        hole_mode = "subtract"
     tree = ET.parse(svg_path)
     root = tree.getroot()
     css_rules = _parse_css_styles(root)
@@ -1387,9 +1461,9 @@ def svg_to_nuke_roto(svg_path=None, node_class="Roto", fit_mode="none",
         """Build zero tangent control points from a polygon outline."""
         return [(to_nuke_xy(x, y), (0.0, 0.0), (0.0, 0.0)) for x, y in polygon]
 
-    def shape_descriptor(points, name, color_rgb, opacity):
+    def shape_descriptor(points, name, color_rgb, opacity, blend_mode=0.0):
         return {"kind": "shape", "name": name, "points": points,
-                "color": color_rgb, "opacity": opacity}
+                "color": color_rgb, "opacity": opacity, "blend": blend_mode}
 
     def layer_descriptor(name, opacity=1.0):
         return {"kind": "layer", "name": name, "opacity": opacity, "children": []}
@@ -1428,6 +1502,8 @@ def svg_to_nuke_roto(svg_path=None, node_class="Roto", fit_mode="none",
                 attributes.set("r", child["color"][0])
                 attributes.set("g", child["color"][1])
                 attributes.set("b", child["color"][2])
+            if child["blend"]:
+                attributes.set("bm", child["blend"])
             parent_layer.append(shape)
 
     # Element lookup by id, used to resolve <use href="#...">
@@ -1543,59 +1619,77 @@ def svg_to_nuke_roto(svg_path=None, node_class="Roto", fit_mode="none",
         progress.step(base_name)
         children = parent_desc["children"]
 
-        # 1. Fill. Every painted contour becomes one shape, with the holes
-        # that sit directly inside it cut into the same contour. A hole must
-        # not be subtracted separately, because a subtractive shape eats
-        # whatever was painted below it as well.
+        # 1. Fill
         if has_fill and final_fill_op > 0.0:
             contours = [entry["polygon"] for entry in subpaths_data]
             fill_rule = (style.get("fill-rule") or "nonzero").strip().lower()
             classification = _classify_contours(contours, fill_rule)
 
             if _holes_overflow(contours, classification):
-                _warn("%s: a hole is not fully inside its outline, so the shape "
-                      "may fill incorrectly" % base_name)
+                _warn("%s: a hole is not fully inside its outline, so the matte "
+                      "may go negative around it" % base_name)
 
-            painted = [index for index, (is_hole, _) in enumerate(classification)
-                       if not is_hole]
-            holes_by_parent = {}
-            for index, (is_hole, depth) in enumerate(classification):
-                if not is_hole or len(contours[index]) < 3:
-                    continue
-                parent = None
-                for candidate in painted:
-                    if (classification[candidate][1] == depth - 1
-                            and _point_in_poly(contours[index][0], contours[candidate])):
-                        parent = candidate
-                        break
-                if parent is None:
-                    _warn("%s: a hole has no enclosing contour and was dropped"
-                          % base_name)
-                    continue
-                holes_by_parent.setdefault(parent, []).append(index)
+            if hole_mode == "contour":
+                # One contour per painted region, with its holes walked into
+                # it, so a hole lets whatever is painted below show through.
+                painted = [index for index, (is_hole, _) in enumerate(classification)
+                           if not is_hole]
+                holes_by_parent = {}
+                for index, (is_hole, depth) in enumerate(classification):
+                    if not is_hole or len(contours[index]) < 3:
+                        continue
+                    parent = None
+                    for candidate in painted:
+                        if (classification[candidate][1] == depth - 1
+                                and _point_in_poly(contours[index][0], contours[candidate])):
+                            parent = candidate
+                            break
+                    if parent is None:
+                        _warn("%s: a hole has no enclosing contour and was dropped"
+                              % base_name)
+                    else:
+                        holes_by_parent.setdefault(parent, []).append(index)
 
-            fills = []
-            for position, index in enumerate(
-                    sorted(painted, key=lambda item: classification[item][1])):
-                segments = _closed_segments(subpaths_data[index]["segments"])
-                outer_positive = _signed_area(contours[index]) > 0
-                holes = []
-                for hole in holes_by_parent.get(index, []):
-                    hole_segments = _closed_segments(subpaths_data[hole]["segments"])
-                    flip = outer_positive == (_signed_area(contours[hole]) > 0)
-                    holes.append((hole_segments, flip))
-                segments = _band_segments(segments, holes)
-                if len(segments) < 2:
-                    continue
-                name = base_name if len(painted) == 1 else "%s_%d" % (base_name, position + 1)
-                fills.append(shape_descriptor(
-                    bezier_points(segments),
-                    name,
-                    fill_rgb,
-                    final_fill_op,
-                ))
+                order = sorted(painted, key=lambda item: classification[item][1])
+                fills = []
+                for position, index in enumerate(order):
+                    segments = _closed_segments(subpaths_data[index]["segments"])
+                    outer_positive = _signed_area(contours[index]) > 0
+                    holes = []
+                    for hole in holes_by_parent.get(index, []):
+                        hole_segments = _closed_segments(subpaths_data[hole]["segments"])
+                        flip = outer_positive == (_signed_area(contours[hole]) > 0)
+                        holes.append((hole_segments, flip))
+                    segments = _band_segments(segments, holes)
+                    if len(segments) < 2:
+                        continue
+                    name = base_name if len(order) == 1 else "%s_%d" % (base_name, position + 1)
+                    fills.append(shape_descriptor(
+                        bezier_points(segments), name, fill_rgb, final_fill_op))
+                children.extend(fills)
+            else:
+                # Each contour is its own shape and a hole subtracts itself
+                # from everything already composited, so the contours run from
+                # the outermost one inwards.
+                order = sorted(range(len(subpaths_data)),
+                               key=lambda index: classification[index][1])
+                fills = []
+                for position, index in enumerate(order):
+                    is_hole = classification[index][0]
+                    segments = _closed_segments(subpaths_data[index]["segments"])
+                    if len(segments) < 2:
+                        continue
+                    name = base_name if len(order) == 1 else "%s_%d" % (base_name, position + 1)
+                    fills.append(shape_descriptor(
+                        bezier_points(segments), name, fill_rgb, final_fill_op,
+                        _HOLE_BLEND_MODE if is_hole else 0.0))
 
-            children.extend(fills)
+                if fills and any(is_hole for is_hole, _ in classification):
+                    container = layer_descriptor("%s_Fill" % base_name)
+                    container["children"].extend(fills)
+                    children.append(container)
+                else:
+                    children.extend(fills)
 
         # 2. Outline stroke, painted over the fill
         if expand_strokes and has_stroke and stroke_w > 0.0 and final_stroke_op > 0.0:

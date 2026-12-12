@@ -58,6 +58,7 @@ print(db_svg2roto.get_warnings())
 | `flip_y` | `True` | Mirror the Y axis, which SVG needs because it counts downwards. |
 | `expand_strokes` | `True` | Convert strokes into filled outlines. |
 | `reuse_selection` | `True` | Add shapes to the selected Roto instead of creating a node. An existing node is only reused when exactly one is selected. |
+| `hole_mode` | `"subtract"` | `"subtract"` cuts holes with the minus blend mode, which also removes whatever was composited before them. `"contour"` walks each hole into the contour containing it, so the hole shows what is painted below, at the cost of a visible cut in the shape outline. |
 
 ---
 
