@@ -4,6 +4,7 @@
 #
 # Sections, in file order:
 #
+#   SHARED HELPERS   small utilities used across the sections
 #   FEATHER CURVES   rewrite of the serialised curves knob; keeps the feather
 #                    curve on the outline and marks open splines
 #   WARNINGS         problems are collected instead of raising
@@ -20,10 +21,52 @@
 import os
 import re
 import math
+import itertools
 import traceback
 import xml.etree.ElementTree as ET
 import nuke
 import nuke.rotopaint as rp
+
+
+# ------------------------------------------------------------------------------
+# SHARED HELPERS
+# ------------------------------------------------------------------------------
+
+# The SVG number grammar, shared by the path scanner, transform arguments,
+# polyline points and the viewBox.
+_NUMBER_RE = re.compile(r"[-+]?(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?")
+
+
+def _numbers(text):
+    """Every number in a string, in order (SVG list grammar)."""
+    return [float(token) for token in _NUMBER_RE.findall(text)]
+
+
+def _local_tag(elem):
+    """Element tag without its XML namespace."""
+    return elem.tag.split("}")[-1]
+
+
+def _to_float(value, default):
+    """float() with a fallback, the way SVG attribute parsing needs it."""
+    try:
+        return float(value)
+    except ValueError:
+        return default
+
+
+def _gap(first, second):
+    """Distance between two points."""
+    return math.hypot(first[0] - second[0], first[1] - second[1])
+
+
+def _dedupe(points, eps):
+    """Drop consecutive points closer than eps; the first point always stays."""
+    cleaned = []
+    for point in points:
+        if not cleaned or _gap(point, cleaned[-1]) > eps:
+            cleaned.append(point)
+    return cleaned
 
 
 # ------------------------------------------------------------------------------
@@ -236,7 +279,7 @@ def _count_shape_elements(root):
     stack = [root]
     while stack:
         element = stack.pop()
-        tag = element.tag.split("}")[-1]
+        tag = _local_tag(element)
         if tag in ("defs", "clipPath", "mask"):
             continue
         if tag in _SHAPE_TAGS:
@@ -396,6 +439,13 @@ def _parse_color(color_str):
     return (0.0, 0.0, 0.0, 1.0)
 
 
+_LENGTH_UNITS = {
+    "": 1.0, "px": 1.0, "pt": 1.333333, "pc": 16.0,
+    "mm": 3.779528, "cm": 37.79528, "in": 96.0,
+}
+_LENGTH_RE = re.compile(r"^([-+]?\d*\.?\d+(?:[eE][-+]?\d+)?)\s*([a-zA-Z%]*)$")
+
+
 def _parse_length(val_str, default=0.0, ref_size=100.0):
     """Parse a number with an optional unit (px, pt, mm, cm, in, %)."""
     if val_str is None:
@@ -403,18 +453,14 @@ def _parse_length(val_str, default=0.0, ref_size=100.0):
     s = str(val_str).strip()
     if not s:
         return default
-    m = re.match(r"^([-+]?\d*\.?\d+(?:[eE][-+]?\d+)?)\s*([a-zA-Z%]*)$", s)
+    m = _LENGTH_RE.match(s)
     if not m:
         return default
     num = float(m.group(1))
     unit = m.group(2).lower()
-    factors = {
-        "": 1.0, "px": 1.0, "pt": 1.333333, "pc": 16.0,
-        "mm": 3.779528, "cm": 37.79528, "in": 96.0,
-    }
     if unit == "%":
         return (num / 100.0) * ref_size
-    return num * factors.get(unit, 1.0)
+    return num * _LENGTH_UNITS.get(unit, 1.0)
 
 
 # --- viewBox alignment ---
@@ -478,7 +524,7 @@ def _parse_transform(tf_str):
         return IDENTITY_MATRIX
     mat = IDENTITY_MATRIX
     for func, args_str in re.findall(r"([a-zA-Z]+)\s*\(([^)]*)\)", tf_str):
-        args = [float(x) for x in re.findall(r"[-+]?\d*\.?\d+(?:[eE][-+]?\d+)?", args_str)]
+        args = _numbers(args_str)
         if not args:
             continue
         f = func.lower()
@@ -512,18 +558,24 @@ def _parse_transform(tf_str):
     return mat
 
 
+def _style_declarations(text):
+    """Parse 'name: value; ...' declarations into a dict."""
+    props = {}
+    for declaration in text.split(";"):
+        if ":" in declaration:
+            name, value = declaration.split(":", 1)
+            props[name.strip()] = value.strip()
+    return props
+
+
 def _parse_css_styles(root):
     """Collect simple tag, class and id rules from <style> blocks."""
     css_rules = {}
     for elem in root.iter():
-        if elem.tag.split("}")[-1] == "style" and elem.text:
+        if _local_tag(elem) == "style" and elem.text:
             text = re.sub(r"/\*.*?\*/", "", elem.text, flags=re.S)
             for selectors, body in re.findall(r"([^{]+)\{([^}]+)\}", text):
-                props = {}
-                for decl in body.split(";"):
-                    if ":" in decl:
-                        k, v = decl.split(":", 1)
-                        props[k.strip()] = v.strip()
+                props = _style_declarations(body)
                 for sel in selectors.split(","):
                     sel = sel.strip()
                     if sel:
@@ -548,23 +600,14 @@ def _paint_values(style, reference_width, matrix):
     paint itself folds into the same product, so a caller only has to compare
     the result against zero.
     """
-    try:
-        base_opacity = float(style.get("opacity", 1.0))
-    except ValueError:
-        base_opacity = 1.0
+    base_opacity = _to_float(style.get("opacity", 1.0), 1.0)
 
     # SVG fills with black when no fill is specified
     fill_rgba = _parse_color(style.get("fill", "black"))
-    try:
-        fill_alpha = float(style.get("fill-opacity", 1.0))
-    except ValueError:
-        fill_alpha = 1.0
+    fill_alpha = _to_float(style.get("fill-opacity", 1.0), 1.0)
 
     stroke_rgba = _parse_color(style.get("stroke", "none"))
-    try:
-        stroke_alpha = float(style.get("stroke-opacity", 1.0))
-    except ValueError:
-        stroke_alpha = 1.0
+    stroke_alpha = _to_float(style.get("stroke-opacity", 1.0), 1.0)
 
     stroke_width = _parse_length(style.get("stroke-width"),
                                  1.0 if stroke_rgba else 0.0, reference_width)
@@ -594,7 +637,7 @@ def _get_computed_style(elem, parent_style, css_rules):
         if name != "style":
             style[name] = value
 
-    tag_name = elem.tag.split("}")[-1]
+    tag_name = _local_tag(elem)
     if tag_name in css_rules:
         style.update(css_rules[tag_name])
 
@@ -611,10 +654,7 @@ def _get_computed_style(elem, parent_style, css_rules):
 
     inline_style = elem.get("style")
     if inline_style:
-        for declaration in inline_style.split(";"):
-            if ":" in declaration:
-                name, value = declaration.split(":", 1)
-                style[name.strip()] = value.strip()
+        style.update(_style_declarations(inline_style))
 
     return style
 
@@ -749,7 +789,6 @@ def _arc_to_cubics(p0, rx, ry, x_axis_rotation, large_arc_flag, sweep_flag, p1):
 
 
 _PATH_COMMANDS = frozenset("MmZzLlHhVvCcSsQqTtAa")
-_NUMBER_RE = re.compile(r"[-+]?(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?")
 _PATH_SEPARATORS = " \t\r\n,"
 
 
@@ -872,8 +911,7 @@ def _parse_svg_path_d(d_str):
             upper = command.upper()
 
             if upper == "Z":
-                if segments and math.hypot(point[0] - subpath_start[0],
-                                           point[1] - subpath_start[1]) > 1e-6:
+                if segments and _gap(point, subpath_start) > 1e-6:
                     segments.append(CubicSeg.from_line(point, subpath_start))
                 finish(True)
                 point = subpath_start
@@ -1050,14 +1088,7 @@ def _shape_element_to_subpaths(tag_name, attrib, svg_w, svg_h):
         r = _parse_length(attrib.get("r"), 0.0, svg_w)
         if r <= 0:
             return []
-        k = r * 0.552284749831
-        segs = [
-            CubicSeg((cx, cy - r), (cx + k, cy - r), (cx + r, cy - k), (cx + r, cy)),
-            CubicSeg((cx + r, cy), (cx + r, cy + k), (cx + k, cy + r), (cx, cy + r)),
-            CubicSeg((cx, cy + r), (cx - k, cy + r), (cx - r, cy + k), (cx - r, cy)),
-            CubicSeg((cx - r, cy), (cx - r, cy - k), (cx - k, cy - r), (cx, cy - r)),
-        ]
-        return [(segs, True)]
+        return _ellipse_subpaths(cx, cy, r, r)
 
     elif tag_name == "ellipse":
         cx = _parse_length(attrib.get("cx"), 0.0, svg_w)
@@ -1066,15 +1097,7 @@ def _shape_element_to_subpaths(tag_name, attrib, svg_w, svg_h):
         ry = _parse_length(attrib.get("ry"), 0.0, svg_h)
         if rx <= 0 or ry <= 0:
             return []
-        kx = rx * 0.552284749831
-        ky = ry * 0.552284749831
-        segs = [
-            CubicSeg((cx, cy - ry), (cx + kx, cy - ry), (cx + rx, cy - ky), (cx + rx, cy)),
-            CubicSeg((cx + rx, cy), (cx + rx, cy + ky), (cx + kx, cy + ry), (cx, cy + ry)),
-            CubicSeg((cx, cy + ry), (cx - kx, cy + ry), (cx - rx, cy + ky), (cx - rx, cy)),
-            CubicSeg((cx - rx, cy), (cx - rx, cy - ky), (cx - kx, cy - ry), (cx, cy - ry)),
-        ]
-        return [(segs, True)]
+        return _ellipse_subpaths(cx, cy, rx, ry)
 
     elif tag_name == "line":
         x1 = _parse_length(attrib.get("x1"), 0.0, svg_w)
@@ -1084,17 +1107,33 @@ def _shape_element_to_subpaths(tag_name, attrib, svg_w, svg_h):
         return [([CubicSeg.from_line((x1, y1), (x2, y2))], False)]
 
     elif tag_name in ("polyline", "polygon"):
-        nums = [float(x) for x in re.findall(r"[-+]?\d*\.?\d+(?:[eE][-+]?\d+)?", attrib.get("points", ""))]
+        nums = _numbers(attrib.get("points", ""))
         pts = [(nums[i], nums[i + 1]) for i in range(0, len(nums) - 1, 2)]
         if len(pts) < 2:
             return []
         is_closed = (tag_name == "polygon")
         segs = [CubicSeg.from_line(pts[i], pts[i + 1]) for i in range(len(pts) - 1)]
-        if is_closed and math.hypot(pts[-1][0] - pts[0][0], pts[-1][1] - pts[0][1]) > 1e-5:
+        if is_closed and _gap(pts[-1], pts[0]) > 1e-5:
             segs.append(CubicSeg.from_line(pts[-1], pts[0]))
         return [(segs, is_closed)]
 
     return []
+
+
+def _ellipse_subpaths(cx, cy, rx, ry):
+    """One closed subpath approximating an ellipse with four cubics.
+
+    A circle is the special case rx == ry, so both primitives share this.
+    """
+    kx = rx * 0.552284749831
+    ky = ry * 0.552284749831
+    segs = [
+        CubicSeg((cx, cy - ry), (cx + kx, cy - ry), (cx + rx, cy - ky), (cx + rx, cy)),
+        CubicSeg((cx + rx, cy), (cx + rx, cy + ky), (cx + kx, cy + ry), (cx, cy + ry)),
+        CubicSeg((cx, cy + ry), (cx - kx, cy + ry), (cx - rx, cy + ky), (cx - rx, cy)),
+        CubicSeg((cx - rx, cy), (cx - rx, cy - ky), (cx - kx, cy - ry), (cx, cy - ry)),
+    ]
+    return [(segs, True)]
 
 
 # ==============================================================================
@@ -1192,7 +1231,7 @@ def _closed_segments(segments):
         return []
     first = segments[0].start
     last = segments[-1].end
-    if math.hypot(last[0] - first[0], last[1] - first[1]) > 1e-6:
+    if _gap(last, first) > 1e-6:
         return list(segments) + [CubicSeg.from_line(last, first)]
     return list(segments)
 
@@ -1211,12 +1250,12 @@ def _order_ring(polygons):
 _HOLE_BLEND_MODE = 12.0
 
 
-def _rotate_points(points, index):
-    """Rotate a closed polygon so it starts at the given point."""
-    if not points:
+def _rotate(items, index):
+    """Rotate a closed list (points or segments) so it starts at the index."""
+    if not items:
         return []
-    index = index % len(points)
-    return list(points[index:]) + list(points[:index])
+    index = index % len(items)
+    return list(items[index:]) + list(items[:index])
 
 
 def _nearest_index(points, target):
@@ -1228,14 +1267,6 @@ def _nearest_index(points, target):
         if best_distance is None or distance < best_distance:
             best, best_distance = index, distance
     return best, best_distance
-
-
-def _rotate_segments(segments, index):
-    """Rotate a closed segment list so it starts at the given segment."""
-    if not segments:
-        return []
-    index = index % len(segments)
-    return list(segments[index:]) + list(segments[:index])
 
 
 def _segments_cross(a1, a2, b1, b2):
@@ -1311,7 +1342,7 @@ def _band_contour(outer, holes, obstacles=None):
         if len(hole) < 3:
             continue
         slot, best = _choose_bridge(outer, hole, obstacles)
-        prepared.append((slot, _rotate_points(hole, best)))
+        prepared.append((slot, _rotate(hole, best)))
     prepared.sort(key=lambda item: item[0])
 
     ring = []
@@ -1330,11 +1361,7 @@ def _band_contour(outer, holes, obstacles=None):
             ring.append(hole[0])
             ring.extend(traversed)
 
-    cleaned = []
-    for point in ring:
-        if not cleaned or math.hypot(point[0] - cleaned[-1][0],
-                                      point[1] - cleaned[-1][1]) > 1e-6:
-            cleaned.append(point)
+    cleaned = _dedupe(ring, 1e-6)
     return cleaned
 
 
@@ -1438,7 +1465,7 @@ def _band_segments(outer, holes, obstacles=None):
             anchor_hole_point = candidates[best_index]
 
         best_hole, _ = _nearest_index([segment.start for segment in hole], anchor_hole_point)
-        placed.append((index, t, _rotate_segments(hole, best_hole), flip))
+        placed.append((index, t, _rotate(hole, best_hole), flip))
 
     placed.sort(key=lambda item: (item[0], item[1]))
 
@@ -1499,13 +1526,10 @@ def _sample_subpath_points(segments, is_closed, max_step=8.0,
         for step in range(start_i, steps + 1):
             pts.append(segment.point(step / float(steps)))
 
-    clean_pts = []
-    for p in pts:
-        if not clean_pts or math.hypot(p[0] - clean_pts[-1][0], p[1] - clean_pts[-1][1]) > 1e-4:
-            clean_pts.append(p)
+    clean_pts = _dedupe(pts, 1e-4)
 
     if is_closed and len(clean_pts) > 2:
-        if math.hypot(clean_pts[0][0] - clean_pts[-1][0], clean_pts[0][1] - clean_pts[-1][1]) < 1e-4:
+        if _gap(clean_pts[0], clean_pts[-1]) < 1e-4:
             clean_pts.pop()
     return clean_pts
 
@@ -1746,7 +1770,7 @@ def svg_to_nuke_roto(svg_path=None, node_class="Roto", fit_mode="none",
     # Determine the viewBox and canvas size
     vb_str = root.get("viewBox") or root.get("viewbox")
     if vb_str:
-        vb_nums = [float(x) for x in re.findall(r"[-+]?\d*\.?\d+(?:[eE][-+]?\d+)?", vb_str)]
+        vb_nums = _numbers(vb_str)
         svg_x, svg_y, svg_w, svg_h = vb_nums[:4]
     else:
         svg_x, svg_y = 0.0, 0.0
@@ -1811,12 +1835,10 @@ def svg_to_nuke_roto(svg_path=None, node_class="Roto", fit_mode="none",
 
     progress = _Progress("DB SVG2Roto", _count_shape_elements(root))
 
-    counter = [1]
+    counter = itertools.count(1)
 
     def unique_name(prefix):
-        name = "%s_%d" % (prefix, counter[0])
-        counter[0] += 1
-        return name
+        return "%s_%d" % (prefix, next(counter))
 
     # Element lookup by id, used to resolve <use href="#...">
     id_map = {el.get("id"): el for el in root.iter() if el.get("id")}
@@ -1926,10 +1948,7 @@ def svg_to_nuke_roto(svg_path=None, node_class="Roto", fit_mode="none",
         else:
             linecap = style.get("stroke-linecap", "butt")
             linejoin = style.get("stroke-linejoin", "miter")
-            try:
-                miter_limit = float(style.get("stroke-miterlimit", 4.0))
-            except ValueError:
-                miter_limit = 4.0
+            miter_limit = _to_float(style.get("stroke-miterlimit", 4.0), 4.0)
             for index, entry in enumerate(subpaths_data):
                 polygon = entry["polygon"]
                 if len(polygon) < 2:
@@ -1959,7 +1978,7 @@ def svg_to_nuke_roto(svg_path=None, node_class="Roto", fit_mode="none",
             children.append(stroke_desc)
 
     def walk_element(elem, parent_desc, parent_mat, parent_style):
-        tag_name = elem.tag.split("}")[-1]
+        tag_name = _local_tag(elem)
         if tag_name in ("defs", "style", "title", "desc", "metadata", "clipPath", "mask"):
             return
 
@@ -1995,10 +2014,7 @@ def svg_to_nuke_roto(svg_path=None, node_class="Roto", fit_mode="none",
 
         if tag_name in ("svg", "g", "a"):
             if tag_name == "g":
-                try:
-                    group_opacity = float(style.get("opacity", 1.0))
-                except ValueError:
-                    group_opacity = 1.0
+                group_opacity = _to_float(style.get("opacity", 1.0), 1.0)
                 target_desc = _layer_descriptor(
                     elem.get("id") or unique_name("Group"), group_opacity)
                 parent_desc["children"].append(target_desc)

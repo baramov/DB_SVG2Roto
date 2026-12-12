@@ -177,11 +177,11 @@ class TestGeometrySemantics(unittest.TestCase):
             m.CubicSeg((0, 0), (5, 10), (10, 10), (10, 0))))
 
     def test_rotate(self):
-        self.assertEqual(m._rotate_points([1, 2, 3], 1), [2, 3, 1])
-        self.assertEqual(m._rotate_points([1, 2, 3], 4), [2, 3, 1])
-        self.assertEqual(m._rotate_points([], 1), [])
+        self.assertEqual(m._rotate([1, 2, 3], 1), [2, 3, 1])
+        self.assertEqual(m._rotate([1, 2, 3], 4), [2, 3, 1])
+        self.assertEqual(m._rotate([], 1), [])
         segments = square_segments(SQUARE)
-        rotated = m._rotate_segments(segments, 1)
+        rotated = m._rotate(segments, 1)
         self.assertEqual(rotated[0], segments[1])
         self.assertEqual(rotated[-1], segments[0])
 
